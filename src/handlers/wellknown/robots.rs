@@ -1,10 +1,5 @@
-use axum::{http::{header, StatusCode}, response::{IntoResponse, Response}};
+use std::sync::LazyLock;
 
-// route = "/robots.txt"
-pub async fn robots_txt() -> Response {
-    let body: &str = "User-agent: *\nAllow: /\n\n\
-        Content-Signal: search=yes, ai-train=no, ai-input=no\n\n\
-        Sitemap: https://pablech-dev.com/sitemap.xml";
-    
-    (StatusCode::OK, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
-}
+const ROBOTS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/static/robots.txt"));
+
+pub static ROBOTS_OUT: LazyLock<String> = LazyLock::new(|| { ROBOTS.trim_end().to_string() });

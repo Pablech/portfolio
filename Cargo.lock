@@ -2126,6 +2126,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite",
+ "tower 0.5.3",
  "tower-http 0.5.2",
  "tower_governor",
  "tracing",

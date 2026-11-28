@@ -20,7 +20,7 @@ pub struct GitHub {
     cache: RwLock<Option<(String, Instant)>>,
 }
 
-const CACHE_TTL_SECS: u64 = 3600;
+const CACHE_TTL_SECS: u64 = 7200;
 
 impl GitHub {
     pub fn new(env: &EnvSetting, httpc: &HttpC) -> Self {
