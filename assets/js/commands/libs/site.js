@@ -33,7 +33,7 @@ siteRegistry['github'] = async (_value, shell) => {
 siteRegistry['resume'] = (_value, shell) => {
     shell.print("A abrir o currículo... [PDF]");
     const a = document.createElement('a');
-    a.href = '/api/resume';
+    a.href = '/app/resume';
     a.target = '_blank';
     a.rel = 'noopener';
     a.click();

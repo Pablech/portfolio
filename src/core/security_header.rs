@@ -3,12 +3,14 @@ use axum::{
     http::HeaderValue,
     middleware::Next,
     response::Response,
+    http::header,
 };
 
 pub async fn security_header(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
 
+    h.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     h.insert("Referrer-Policy", HeaderValue::from_static("strict-origin-when-cross-origin"));

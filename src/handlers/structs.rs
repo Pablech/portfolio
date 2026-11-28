@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 use askama::Template;
 use axum::{http::StatusCode, response::{IntoResponse, Response}, Json};
@@ -85,6 +87,22 @@ pub struct ClaimedSeat {
 
 pub struct ApiError(pub StatusCode, pub String);
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SiteKind {
+    HelpOs,
+    HelpGames,
+    About,
+    Keys,
+    Links,
+    Resume,
+    Github,
+    RobotsTxt,
+    SecurityTxt,
+    Sitemap,
+    LlmsTxt,
+    Favicon,
+}
+
 impl TerminalRenderable for Project {
     fn header(&self) -> String {
         self.name.to_string()
@@ -135,5 +153,40 @@ impl From<GameError> for ApiError {
             StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             err.to_string(),
         )
+    }
+}
+
+impl FromStr for SiteKind {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "help_os" => Ok(Self::HelpOs),
+            "help_games" => Ok(Self::HelpGames),
+            "about" => Ok(Self::About),
+            "keys" => Ok(Self::Keys),
+            "links" => Ok(Self::Links),
+            "resume" => Ok(Self::Resume),
+            "github" => Ok(Self::Github),
+            "robots_txt" => Ok(Self::RobotsTxt),
+            "security_txt" => Ok(Self::SecurityTxt),
+            "sitemap" => Ok(Self::Sitemap),
+            "llms_txt" => Ok(Self::LlmsTxt),
+            "favicon" => Ok(Self::Favicon),
+            _ => Err("recurso desconhecido"),
+        }
+    }
+}
+
+impl SiteKind {
+    pub fn canonical_path(self) -> Option<&'static str> {
+        match self {
+            Self::RobotsTxt => Some("/robots.txt"),
+            Self::SecurityTxt => Some("/.well-known/security.txt"),
+            Self::Sitemap => Some("/sitemap.xml"),
+            Self::LlmsTxt => Some("/llms.txt"),
+            Self::Favicon => Some("/favicon.ico"),
+            _ => None,
+        }
     }
 }

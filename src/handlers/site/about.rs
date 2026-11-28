@@ -1,9 +1,8 @@
-use axum::{http::header, Json};
 use include_dir::{include_dir, Dir};
 use std::sync::LazyLock;
 
 use crate::handlers::{
-    structs::{BasicRes, SectionContent, Project},
+    structs::{SectionContent, Project},
     formatters::format_section,
 };
 
@@ -32,7 +31,7 @@ static DYNAMIC_PROJECTS: LazyLock<Vec<Project>> = LazyLock::new(|| {
     projects
 });
 
-static ABOUT_OUTPUT: LazyLock<String> = LazyLock::new(|| {
+pub static ABOUT_OUTPUT: LazyLock<String> = LazyLock::new(|| {
     let projects_body = format_section(&DYNAMIC_PROJECTS);
 
     let sections = &[
@@ -51,9 +50,4 @@ fn read_field(entry: &Dir<'static>, file_name: &str) -> Option<&'static str> {
         .and_then(|f| f.contents_utf8())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-}
-
-// route = "/api/about"
-pub async fn about() -> ([(header::HeaderName, &'static str); 1], Json<BasicRes>) {
-    ([(header::CACHE_CONTROL, "no-store")], Json(BasicRes { output: ABOUT_OUTPUT.clone() }))
 }

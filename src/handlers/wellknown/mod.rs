@@ -1,11 +1,6 @@
-mod robots;
-mod security;
-mod sitemap;
-mod llms;
-mod favicon;
+pub mod robots;
+pub mod security;
+pub mod sitemap;
+pub mod llms;
+pub mod favicon;
 
-pub use robots::robots_txt;
-pub use security::security_txt;
-pub use sitemap::sitemap;
-pub use llms::llms_txt;
-pub use favicon::favicon;

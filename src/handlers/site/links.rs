@@ -1,4 +1,4 @@
-use axum::Json;
+use std::sync::LazyLock;
 
 use crate::handlers::structs::LinkItem;
 
@@ -7,7 +7,6 @@ const LINKS: &[LinkItem] = &[
     LinkItem { label: "Linkedin", mask: "in/Pablo-Echagüe", url: "https://www.linkedin.com/in/pablo-echag%C3%BCe-140318395/" },
 ];
 
-// router = GET /api/links
-pub async fn links() -> Json<Vec<LinkItem>> {
-    Json(LINKS.into())
-}
+pub static LINKS_JSON: LazyLock<String> = LazyLock::new(|| {
+    serde_json::to_string(LINKS).unwrap()
+});

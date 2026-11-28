@@ -18,8 +18,8 @@ export async function fetchAndPrint(shell, fn, {
             await onSuccess?.(data);
         } else {
             shell.print(apiErrorLine(
-                data?.status ?? status,
-                data?.message ?? 'erro sem corpo no servidor',
+                status,
+                data?.message ?? data?.output ?? 'erro sem corpo no servidor',
             ));
         }
 
