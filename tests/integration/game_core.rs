@@ -173,7 +173,6 @@ async fn seat_grace_expira_apenas_jogador_do_turno_e_limpa_fantasma() {
     let old_fig_p1 = {
         let mut g = r.lock().await;
         g.seat_grace = Duration::from_millis(10);
-        // Simula turno do p1 estourado há 20ms, enquanto p2 tem movimento recente
         g.turn = 0;
         g.last_move[0] = Some(Instant::now() - Duration::from_millis(20));
         g.last_move[1] = Some(Instant::now());
