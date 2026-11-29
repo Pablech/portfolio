@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::{handlers::structs::ClaimedSeat, games::{AgentKind, GameError, GameLogic, GameRoom, GameState, generate_token, utils::{choice_fig, resolve_name}}};
+use crate::{games::{AgentKind, ExpiredSeat, GameError, GameLogic, GameRoom, GameState, generate_token, utils::{choice_fig, resolve_name}}, handlers::structs::ClaimedSeat};
 
 impl <L: GameLogic> GameRoom<L> {
     pub(super) fn seat_info(&mut self, token: &str, req_id: Option<&str>) -> Result<GameState, GameError> {
@@ -14,7 +14,15 @@ impl <L: GameLogic> GameRoom<L> {
             return Err(GameError::ErrorJoin("token inválido para esta sala".into()));
         };
 
+        if self.last_left[indx].is_some_and(|at| at.elapsed() >= self.seat_grace) {
+            self.clear_seat(indx);
+            return Err(GameError::ErrorJoin("sessão expirada por inatividade".into()));
+        }
+
         self.last_left[indx] = None;
+        if self.last_move[indx].is_none() {
+            self.last_move[indx] = Some(Instant::now());
+        }
 
         let humans = self.agents.iter().filter(|a| matches!(a.kind, AgentKind::Human)).count();
         let res = GameState::JoinInfo { 
@@ -43,15 +51,18 @@ impl <L: GameLogic> GameRoom<L> {
         let default_name = self.agents[indx].default_name.clone();
         let resolved_name = resolve_name(name, &default_name, indx, &taken_names);
         
-        let taken_figs: Vec<char> = self.agents.iter().map(|a| a.fig).collect();
+        let taken_figs: Vec<char> = self.agents.iter().enumerate()
+            .filter(|&(i, _)| i != indx).map(|(_, a)| a.fig).collect();
         let resolved_fig = fig.unwrap_or_else(|| choice_fig(&taken_figs));
         
-        if self.agents.iter().enumerate().any(|(i, a)| i != indx && a.fig == resolved_fig) {
+        if taken_figs.contains(&resolved_fig) {
             return Err(GameError::ErrorValidation(format!("figura {} em uso", resolved_fig)));
         }
 
+        self.clear_seat(indx);
         let token = generate_token();
-        self.last_left[indx] = None;
+        let now = Instant::now();
+
 
         {
             let agent = &mut self.agents[indx];
@@ -59,12 +70,14 @@ impl <L: GameLogic> GameRoom<L> {
             agent.name = resolved_name;
             agent.fig = resolved_fig;
             self.rematch_votes[indx] = false;
+            self.last_move[indx] = Some(now);
         }
 
         if self.finished && self.is_full() { 
             self.reset(); 
         } else if self.is_full() {
             self.game.on_table_full();
+            self.last_move[self.turn] = Some(Instant::now());
         }
 
         let agent = &self.agents[indx];
@@ -83,9 +96,9 @@ impl <L: GameLogic> GameRoom<L> {
         let indx = self.get_index(token)
             .ok_or_else(|| GameError::ErrorJoin("token inválido".into()))?;
 
-        self.agents[indx].token = None;
-        self.last_left[indx] = None;
-        Ok(self.agents[indx].name.clone())
+        let name = self.agents[indx].name.clone();
+        self.clear_seat(indx);
+        Ok(name)
     }
 
     pub(super) fn chat_line(&mut self, token: &str, text: &str) -> Result<String, GameError> {
@@ -122,5 +135,41 @@ impl <L: GameLogic> GameRoom<L> {
 
     pub(super) fn is_full(&self) -> bool {
         self.agents.iter().all(|a| matches!(a.kind, AgentKind::Cpu) || a.token.is_some())
+    }
+
+    pub(super) fn expire_inactive_seat(&mut self) -> Option<ExpiredSeat> {
+        if self.seat_grace.is_zero() || self.finished {
+            return None;
+        }
+
+        let seat = self.turn;
+        let agent = self.agents.get(seat)?;
+        if !matches!(agent.kind, AgentKind::Human) || agent.token.is_none() {
+            return None;
+        }
+
+        let idle_since = self.last_move.get(seat).and_then(|t| *t)?;
+        if idle_since.elapsed() < self.seat_grace {
+            return None;
+        }
+
+        let name = agent.name.clone();
+        self.clear_seat(seat);
+        
+        let state = self.snapshot_state();
+        Some(ExpiredSeat { seat, name, state })
+    }
+
+    fn clear_seat(&mut self, indx: usize) {
+        let agent = &mut self.agents[indx];
+
+        {
+            agent.token = None;
+            agent.name = agent.default_name.clone();
+            agent.fig = agent.default_fig;
+            self.last_left[indx] = None;
+            self.rematch_votes[indx] = false;
+            self.last_move[indx] = None;
+        }
     }
 }

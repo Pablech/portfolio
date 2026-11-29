@@ -1,10 +1,9 @@
 use tokio::sync::Mutex;
 
-use crate::{handlers::structs::ClaimedSeat, games::{
-    GameState, PlayResult, 
-    domain::{enums::GameError, structs::GameRoom, 
+use crate::{games::{
+    ExpiredSeat, GameState, PlayResult, domain::{enums::GameError, structs::GameRoom, 
     traits::{GameLogic, RoomHandle}},
-}};
+}, handlers::structs::ClaimedSeat};
 
 #[async_trait::async_trait]
 impl <L: GameLogic> RoomHandle for Mutex<GameRoom<L>> {
@@ -17,7 +16,7 @@ impl <L: GameLogic> RoomHandle for Mutex<GameRoom<L>> {
     async fn play(&self, token: &str, input: &str, req_id: Option<&str>) -> Result<PlayResult, GameError> {
         let mut room = self.lock().await;
 
-        room.aply_moves(token, input, req_id)
+        room.apply_moves(token, input, req_id)
     }
 
     async fn rematch(&self, token: &str, accept: bool, req_id: Option<&str>) -> Result<PlayResult, GameError> {
@@ -66,5 +65,11 @@ impl <L: GameLogic> RoomHandle for Mutex<GameRoom<L>> {
         let mut room = self.lock().await;
         
         room.vacate_seat(token)
+    }
+
+    async fn check_seat_grace(&self) -> Option<ExpiredSeat> {
+        let mut room = self.lock().await;
+
+        room.expire_inactive_seat()
     }
 }

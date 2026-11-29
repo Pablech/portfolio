@@ -58,6 +58,7 @@ pub struct GameRoom<L: GameLogic> {
     pub round: usize,
     pub last_chat: Vec<Option<Instant>>,
     pub last_left: Vec<Option<Instant>>,
+    pub last_move: Vec<Option<Instant>>,
     pub seat_grace: Duration,
 }
 
@@ -71,3 +72,9 @@ pub struct LiveRoom {
 }
 
 pub struct WsError(pub StatusCode, pub String);
+
+pub struct ExpiredSeat {
+    pub seat: usize,
+    pub name: String,
+    pub state: GameState,
+}
