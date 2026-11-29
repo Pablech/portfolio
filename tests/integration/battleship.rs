@@ -161,7 +161,6 @@ async fn partida_ponta_a_ponta_acerto_extra_agua_e_vitoria() {
     }
 }
 
-// ---------------------------------------------------------------- render por assento
 
 #[test]
 fn render_marca_afundado_ultimo_tiro_e_visoes_isoladas() {

@@ -1,7 +1,7 @@
 use tokio::sync::Mutex;
 
 use crate::{games::{
-    ExpiredSeat, GameState, PlayResult, domain::{enums::GameError, structs::GameRoom, 
+    ExpiredRematch, ExpiredSeat, GameState, PlayResult, domain::{enums::GameError, structs::GameRoom, 
     traits::{GameLogic, RoomHandle}},
 }, handlers::structs::ClaimedSeat};
 
@@ -44,7 +44,7 @@ impl <L: GameLogic> RoomHandle for Mutex<GameRoom<L>> {
     }
 
     async fn timeout_rematch(&self, cycle: u64) -> Option<(usize, String, String, GameState)> {
-        let mut room = self.lock().await;
+        let room = self.lock().await;
 
         room.rematch_timeout(cycle)
     }
@@ -71,5 +71,11 @@ impl <L: GameLogic> RoomHandle for Mutex<GameRoom<L>> {
         let mut room = self.lock().await;
 
         room.expire_inactive_seat()
+    }
+
+    async fn check_rematch_timeout(&self) -> Option<ExpiredRematch> {
+        let mut room = self.lock().await;
+
+        room.expire_rematch_if_due()
     }
 }

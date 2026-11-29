@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use askama_axum::IntoResponse;
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Path, Query, State},
@@ -10,7 +10,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::{
     games::{
-        ClientMsg, Flow, Frame, GameError, GameHub, GameState, LiveRoom, MoveOutcome, PlayResult, ServerMsg, Session, SessionParams, WsParams,
+        ClientMsg, Flow, Frame, GameError, GameHub, GameState, LiveRoom, PlayResult, ServerMsg, Session, SessionParams, WsParams,
     }, state::AppState
 };
 
@@ -84,7 +84,7 @@ impl Session {
                 ).await;
                 Frame::Skip
             }
-            Some(Ok(Message::Close(_))) | None | Some(Err(_)) => Frame::Close,
+            Some(Ok(Message::Close(_)) | Err(_)) | None => Frame::Close,
         }
     }
 
@@ -151,23 +151,6 @@ impl Session {
     async fn on_rematch(&self, token: &str, accept: bool, req_id: Option<String>) -> Flow {
         match self.room.rematch(token, accept, req_id.as_deref()).await {
             Ok(PlayResult::Fresh(st)) => {
-                if matches!(st, GameState::State(MoveOutcome::RematchPending { .. })) {
-                    let room = self.room.clone();
-                    let live  = self.live.clone();
-                    let cycle = room.rematch_cycle().await;
-
-                    tokio::spawn(async move {
-                        tokio::time::sleep(Duration::from_secs(60)).await;
-                        if let Some((kicked, name, token, st)) = room.timeout_rematch(cycle).await {
-                            live.broadcast_state(&st, None).await;
-                            let _ = live.tx.send(ServerMsg::Left { name: name.clone() });
-                            let _ = room.quit(&token).await;
-                            live.send_to_seat(kicked, &ServerMsg::Quit { name }).await;
-                            live.detach_seat(kicked);
-                        }
-                    });
-                }
-                
                 self.live.broadcast_state(&st, Some((self.seat, req_id))).await;
             }
             Ok(PlayResult::Replayed(st)) => {

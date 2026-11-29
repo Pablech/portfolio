@@ -53,7 +53,7 @@ pub async fn spawn_server(vs_cpu: bool) -> (String, String, String) {
     let env = std::sync::Arc::new(EnvSetting::new());
     let http = HttpC::new(&env);
     let gh = std::sync::Arc::new(GitHub::new(&env, &http));
-    let games = std::sync::Arc::new(GameHub::new(3, 4, 2));
+    let games = std::sync::Arc::new(GameHub::new(3, 4, 2, 1));
 
     let created = GameKind::Connect4
         .create(&games, Some("alice".to_string()), Some('X'), vs_cpu).unwrap();

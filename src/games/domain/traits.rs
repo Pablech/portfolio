@@ -1,4 +1,4 @@
-use crate::{games::{ExpiredSeat, domain::{
+use crate::{games::{ExpiredRematch, ExpiredSeat, domain::{
     enums::{GameError, GameState, PlayResult}, 
     structs::Agent
 }}, handlers::structs::ClaimedSeat};
@@ -36,4 +36,5 @@ pub trait RoomHandle: Send + Sync {
     async fn leave(&self, token: &str) -> Result<String, GameError>;
     async fn quit(&self, token: &str) -> Result<String, GameError>;
     async fn check_seat_grace(&self) -> Option<ExpiredSeat>;
+    async fn check_rematch_timeout(&self) -> Option<ExpiredRematch>;
 }

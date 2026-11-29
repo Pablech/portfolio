@@ -20,6 +20,7 @@ pub struct EnvSetting {
     pub reap_grace: u64,
     pub orphan_ttl: u64,
     pub seat_grace: u64,
+    pub rematch_timeout: u64,
 }
 
 impl Default for EnvSetting {
@@ -60,6 +61,8 @@ impl EnvSetting {
             .parse::<u64>().expect("orphan_ttl deve ser na base 10");
         let seat_grace = get_required("SEAT_GRACE")
             .parse::<u64>().expect("seat_grace deve ser na base 10");
+        let rematch_timeout = get_required("REMATCH_TIMEOUT")
+            .parse::<u64>().expect("rematch_timeout deve ser na base 10");
 
         if !missing_vars.is_empty() {
             error!("Variáveis de ambiente ausentes: {}", missing_vars.join(", ").to_uppercase());
@@ -74,7 +77,7 @@ impl EnvSetting {
         Self { 
             git_token, user_agent, user_name, max_retries, request_timeout, url, 
             tunner, cloudflared_cred, token_smtp, user_smtp, server_smtp, port_smtp, 
-            port, host, reap_grace, orphan_ttl, seat_grace,
+            port, host, reap_grace, orphan_ttl, seat_grace, rematch_timeout,
         }
     }
 }

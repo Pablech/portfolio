@@ -10,7 +10,7 @@ pub fn make_app() -> axum::Router {
     let env = std::sync::Arc::new(EnvSetting::new());
     let httpc = HttpC::new(&env);
     let gh = std::sync::Arc::new(GitHub::new(&env, &httpc));
-    let games = std::sync::Arc::new(GameHub::new(30, 30, 5));
+    let games = std::sync::Arc::new(GameHub::new(30, 30, 5, 1));
     create_router(gh, env, games)
 }
 

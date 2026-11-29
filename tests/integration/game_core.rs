@@ -222,3 +222,57 @@ async fn play_passa_turno_e_inicia_last_move_do_proximo_jogador() {
     assert_eq!(expired.seat, 1);
     assert_eq!(expired.name, "bob");
 }
+
+#[tokio::test]
+async fn rematch_pending_expira_quem_nao_votou_e_limpa_assento() {
+    let r = room_opts(HiddenMockGame::new(), true);
+
+    {
+        let mut g = r.lock().await;
+        g.rematch_timeout = Duration::from_millis(15);
+    }
+
+    let st = r.rematch(TOK_P1, true, None).await.unwrap();
+    assert!(matches!(
+        st,
+        PlayResult::Fresh(GameState::State(MoveOutcome::RematchPending { ref who })) if who == "bob"
+    ));
+
+    assert!(r.check_rematch_timeout().await.is_none());
+
+    tokio::time::sleep(Duration::from_millis(25)).await;
+
+    let expired = r.check_rematch_timeout().await.expect("deve expirar quem não votou na revanche");
+    assert_eq!(expired.seat, 1);
+    assert_eq!(expired.name, "bob");
+    assert!(matches!(
+        expired.state,
+        GameState::State(MoveOutcome::RematchDeclined { ref by }) if by == "bob"
+    ));
+
+    let g = r.lock().await;
+    assert!(g.agents[1].token.is_none());
+    assert_eq!(g.agents[1].name, g.agents[1].default_name);
+    assert_eq!(g.agents[1].fig, g.agents[1].default_fig);
+    assert!(g.agents[0].token.is_some());
+    assert!(g.rematch_since.is_none());
+}
+
+#[tokio::test]
+async fn rematch_aceito_por_todos_reseta_e_limpa_rematch_since() {
+    let r = room_opts(HiddenMockGame::new(), true);
+
+    let _ = r.rematch(TOK_P1, true, None).await.unwrap();
+    assert!(r.lock().await.rematch_since.is_some());
+
+    let res = r.rematch(TOK_P2, true, None).await.unwrap();
+    assert!(matches!(
+        res,
+        PlayResult::Fresh(GameState::State(MoveOutcome::Continue { .. }))
+    ));
+
+    let g = r.lock().await;
+    assert!(!g.finished);
+    assert_eq!(g.round, 1);
+    assert!(g.rematch_since.is_none());
+}

@@ -3,15 +3,16 @@ use dashmap::DashMap;
 use lru::LruCache;
 use tokio::sync::{Mutex, broadcast};
 
-use crate::games::{Agent, AgentKind, CpuBrain, GameError, GameHub, GameLogic, GameRoom, LiveRoom, RoomHandle, ServerMsg, generate_token,};
+use crate::games::{Agent, AgentKind, CpuBrain, GameError, GameHub, GameLogic, GameRoom, GameState, LiveRoom, RoomHandle, ServerMsg, generate_token,};
 
 impl GameHub {
-    pub fn new(rgs: u64, ots: u64, sgs: u64) -> Self {
+    pub fn new(rgs: u64, ots: u64, sgs: u64, rts: u64) -> Self {
         Self { 
             rooms: DashMap::new(), 
             reap_grace: Duration::from_secs(rgs * 60), 
             orphan_ttl: Duration::from_secs(ots * 60),
             seat_grace: Duration::from_secs(sgs * 60),
+            rematch_timeout: Duration::from_secs(rts * 60),
         }
     }
 
@@ -64,6 +65,8 @@ impl GameHub {
                 brains,
                 request_cache: LruCache::new(NonZeroUsize::new(30).unwrap()),
                 rematch_votes,
+                rematch_since: None,
+                rematch_timeout: self.rematch_timeout,
                 round: 0,
                 last_chat: vec![None; n_agents],
                 last_left: vec![None; n_agents],
@@ -129,12 +132,20 @@ impl GameHub {
                 };
 
                 if let Some(expired) = live.handle.check_seat_grace().await {
-                    live.send_to_seat(expired.seat, &ServerMsg::Quit { name: expired.name.clone() }).await;
-                    live.detach_seat(expired.seat);
-                    let _ = live.tx.send(ServerMsg::Left { name: expired.name });
-                    live.broadcast_state(&expired.state, None).await;
+                    Self::finish_seat_removal(&live, expired.seat, expired.name, expired.state).await;
+                }
+
+                if let Some(expired) = live.handle.check_rematch_timeout().await {
+                    Self::finish_seat_removal(&live, expired.seat, expired.name, expired.state).await;
                 }
             }
         });
+    }
+
+    async fn finish_seat_removal(live: &LiveRoom, seat: usize, name: String, state: GameState) {
+        live.send_to_seat(seat, &ServerMsg::Quit { name: name.clone() }).await;
+        live.detach_seat(seat);
+        let _ = live.tx.send(ServerMsg::Left { name });
+        live.broadcast_state(&state, None).await;
     }
 }
