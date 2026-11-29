@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use site::games::{GameError, GameState, MoveOutcome, PlayResult, GameLogic, RoomHandle};
 
 use crate::common::room::{room, room_opts, HiddenMockGame, TOK_P1, TOK_P2};
@@ -147,4 +149,76 @@ async fn outputs_respeita_shared_output_false_na_sala() {
         panic!("esperado Continue");
     };
     assert_eq!(output, vec!["VISAO_SECRETA_P1"]);
+}
+
+#[tokio::test]
+async fn chat_nao_reseta_inatividade_e_jogada_atualiza_relógio() {
+    let r = room(HiddenMockGame::new());
+
+    {
+        let mut g = r.lock().await;
+        g.seat_grace = Duration::from_millis(50);
+        g.last_move[0] = Some(Instant::now() - Duration::from_millis(60));
+    }
+
+    let _ = r.chat(TOK_P1, "mensagem no chat").await.unwrap();
+    let expired_before_play = r.check_seat_grace().await;
+    assert!(expired_before_play.is_some(), "chat não deve resetar seat_grace");
+}
+
+#[tokio::test]
+async fn seat_grace_expira_apenas_jogador_do_turno_e_limpa_fantasma() {
+    let r = room(HiddenMockGame::new());
+
+    let old_fig_p1 = {
+        let mut g = r.lock().await;
+        g.seat_grace = Duration::from_millis(10);
+        g.turn = 0;
+        g.last_move[0] = Some(Instant::now() - Duration::from_millis(20));
+        g.last_move[1] = Some(Instant::now());
+        g.agents[0].fig
+    };
+
+    let expired = r.check_seat_grace().await.expect("deve expirar o jogador do turno");
+    assert_eq!(expired.seat, 0, "apenas assento 0 deve ser removido");
+    assert_eq!(expired.name, "alice");
+
+    {
+        let g = r.lock().await;
+        assert_eq!(g.agents[1].name, "bob");
+        assert!(g.agents[1].token.is_some());
+        assert!(g.agents[0].token.is_none());
+        assert_eq!(g.agents[0].name, g.agents[0].default_name);
+        assert_eq!(g.agents[0].fig, g.agents[0].default_fig);
+    }
+
+    let claimed = r.claim(Some("alice".to_string()), Some(old_fig_p1)).await.unwrap();
+    assert_eq!(claimed.joined, "alice");
+}
+
+#[tokio::test]
+async fn play_passa_turno_e_inicia_last_move_do_proximo_jogador() {
+    let r = room(HiddenMockGame::new());
+
+    {
+        let mut g = r.lock().await;
+        g.seat_grace = Duration::from_millis(25);
+        g.last_move[0] = Some(Instant::now());
+        g.last_move[1] = None;
+    }
+
+    let res = r.play(TOK_P1, "0", None).await.unwrap();
+    assert!(matches!(
+        res,
+        PlayResult::Fresh(GameState::State(MoveOutcome::Continue { next_player, .. }))
+            if next_player == "bob"
+    ));
+
+    assert!(r.check_seat_grace().await.is_none());
+
+    tokio::time::sleep(Duration::from_millis(35)).await;
+
+    let expired = r.check_seat_grace().await.expect("bob deve expirar após seat_grace");
+    assert_eq!(expired.seat, 1);
+    assert_eq!(expired.name, "bob");
 }

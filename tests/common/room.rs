@@ -35,6 +35,7 @@ pub fn room_opts<G: GameLogic>(game: G, finished: bool) -> Mutex<GameRoom<G>> {
         round: 0,
         last_chat: vec![None; seats],
         last_left: vec![None; seats],
+        last_move: vec![None; seats],
         seat_grace: Duration::from_secs(3 * 60),
     })
 }

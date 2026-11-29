@@ -1,9 +1,9 @@
-use std::{num::NonZeroUsize, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}, time::Duration};
+use std::{num::NonZeroUsize, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}, time::{Duration, Instant}};
 use dashmap::DashMap;
 use lru::LruCache;
 use tokio::sync::{Mutex, broadcast};
 
-use crate::games::{Agent, AgentKind, CpuBrain, GameError, GameHub, GameLogic, GameRoom, LiveRoom, RoomHandle, generate_token,};
+use crate::games::{Agent, AgentKind, CpuBrain, GameError, GameHub, GameLogic, GameRoom, LiveRoom, RoomHandle, ServerMsg, generate_token,};
 
 impl GameHub {
     pub fn new(rgs: u64, ots: u64, sgs: u64) -> Self {
@@ -67,10 +67,14 @@ impl GameHub {
                 round: 0,
                 last_chat: vec![None; n_agents],
                 last_left: vec![None; n_agents],
+                last_move: vec![None; n_agents],
                 seat_grace: self.seat_grace,
             };
             room.game.on_host_seated();
-            if room.is_full() { room.game.on_table_full(); }
+            if room.is_full() { 
+                room.game.on_table_full(); 
+                room.last_move[room.turn] = Some(Instant::now());
+            }
             room
         };
 
@@ -85,6 +89,7 @@ impl GameHub {
 
         self.rooms.insert(room_id.clone(), live.clone());
         self.reap_after(room_id.clone(), live.clone(), self.orphan_ttl, "órfã: nunca conectada", true);
+        self.spawn_seat_grace_watcher(live.clone(), self.seat_grace);
 
         Ok((room_id, token))
     }
@@ -103,6 +108,32 @@ impl GameHub {
             });
             if ceifou.is_some() {
                 tracing::debug!("sala {} ceifada ({})", room_id, reason);
+            }
+        });
+    }
+
+    fn spawn_seat_grace_watcher(&self, live: Arc<LiveRoom>, seat_grace: Duration) {
+        if seat_grace.is_zero() {
+            return;
+        }
+
+        let interval = (seat_grace / 4).clamp(Duration::from_secs(1), Duration::from_secs(10));
+        let weak_live = Arc::downgrade(&live);
+
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            loop {
+                ticker.tick().await;
+                let Some(live) = weak_live.upgrade() else {
+                    break;
+                };
+
+                if let Some(expired) = live.handle.check_seat_grace().await {
+                    live.send_to_seat(expired.seat, &ServerMsg::Quit { name: expired.name.clone() }).await;
+                    live.detach_seat(expired.seat);
+                    let _ = live.tx.send(ServerMsg::Left { name: expired.name });
+                    live.broadcast_state(&expired.state, None).await;
+                }
             }
         });
     }

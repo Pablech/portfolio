@@ -1,7 +1,7 @@
-use crate::{handlers::structs::ClaimedSeat, games::domain::{
+use crate::{games::{ExpiredSeat, domain::{
     enums::{GameError, GameState, PlayResult}, 
     structs::Agent
-}};
+}}, handlers::structs::ClaimedSeat};
 
 pub trait GameLogic: Send + Sync + 'static {
     const SEATS: usize;
@@ -35,4 +35,5 @@ pub trait RoomHandle: Send + Sync {
     async fn chat(&self, token: &str, text: &str) -> Result<String, GameError>;
     async fn leave(&self, token: &str) -> Result<String, GameError>;
     async fn quit(&self, token: &str) -> Result<String, GameError>;
+    async fn check_seat_grace(&self) -> Option<ExpiredSeat>;
 }

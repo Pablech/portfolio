@@ -1,7 +1,9 @@
+use std::time::Instant;
+
 use crate::games::{AgentKind, GameError, GameLogic, GameRoom, GameState, MoveOutcome, PlayResult};
 
 impl <L: GameLogic> GameRoom<L> {
-    pub(super) fn aply_moves(&mut self, token: &str, input: &str, req_id: Option<&str>) -> Result<PlayResult, GameError> {
+    pub(super) fn apply_moves(&mut self, token: &str, input: &str, req_id: Option<&str>) -> Result<PlayResult, GameError> {
         if let Some(cached) = req_id.and_then(|req| self.request_cache.get(req)) {
             return Ok(PlayResult::Replayed(cached.clone()));
         }
@@ -131,6 +133,10 @@ impl <L: GameLogic> GameRoom<L> {
             }
 
             self.turn = self.game.next_turn(self.turn, num_seats);
+            if self.brains[self.turn].is_none() {
+                self.last_move[self.turn] = Some(Instant::now());
+                break;
+            }
 
             if self.brains[self.turn].is_none() { break; }
 
@@ -158,6 +164,7 @@ impl <L: GameLogic> GameRoom<L> {
         self.round += 1;
         self.init_rematch_votes();
         self.request_cache.clear();
+        self.last_move[self.turn] = Some(Instant::now());
 
         MoveOutcome::Continue {
             output: self.outputs(),
