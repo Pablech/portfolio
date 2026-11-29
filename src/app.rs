@@ -16,7 +16,7 @@ use crate::handlers::site;
 use crate::core::{
     env::EnvSetting,
     logging::{log_rate_limit, request_logger},
-    tartip::tarpit_scanners,
+    tarpit::tarpit_scanners,
     ddos::TarpitState,
     security_header::security_header,
 };
