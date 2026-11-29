@@ -160,7 +160,7 @@ impl <L: GameLogic> GameRoom<L> {
         Some(ExpiredSeat { seat, name, state })
     }
 
-    fn clear_seat(&mut self, indx: usize) {
+    pub(super) fn clear_seat(&mut self, indx: usize) {
         let agent = &mut self.agents[indx];
 
         {

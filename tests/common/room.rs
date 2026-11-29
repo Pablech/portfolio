@@ -32,6 +32,8 @@ pub fn room_opts<G: GameLogic>(game: G, finished: bool) -> Mutex<GameRoom<G>> {
         brains: (0..seats).map(|_| None).collect(),
         request_cache: LruCache::new(NonZeroUsize::new(10).unwrap()),
         rematch_votes: vec![false; seats],
+        rematch_since: None,
+        rematch_timeout: Duration::from_secs(60),
         round: 0,
         last_chat: vec![None; seats],
         last_left: vec![None; seats],

@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use crate::games::{AgentKind, GameError, GameLogic, GameRoom, GameState, MoveOutcome, PlayResult};
+use crate::games::{AgentKind, ExpiredRematch, GameError, GameLogic, GameRoom, GameState, MoveOutcome, PlayResult};
 
 impl <L: GameLogic> GameRoom<L> {
     pub(super) fn apply_moves(&mut self, token: &str, input: &str, req_id: Option<&str>) -> Result<PlayResult, GameError> {
@@ -52,31 +52,55 @@ impl <L: GameLogic> GameRoom<L> {
 
         self.rematch_votes[agent_indx] = accept;
 
-        let GameRoom { agents, rematch_votes, .. } = &mut *self;
-        for (a, voted) in agents.iter().zip(rematch_votes.iter_mut()) {
+        for (a, voted) in self.agents.iter().zip(self.rematch_votes.iter_mut()) {
             if matches!(a.kind, AgentKind::Cpu) { *voted = true; }
         }
 
-        
-        let all_in = self.agents.iter().zip(self.rematch_votes.iter())
-            .all(|(a, voted)| matches!(a.kind, AgentKind::Cpu) || *voted);
-
-        let state = if all_in {
-            GameState::State(self.reset())
+        let state = if !accept {
+            self.rematch_since = None;
+            self.init_rematch_votes();
+            GameState::State(MoveOutcome::RematchDeclined { by: self.agents[agent_indx].name.clone(), })
         } else {
-            let who = self.agents.iter().zip(self.rematch_votes.iter())
-                .find(|(a, voted)| matches!(a.kind, AgentKind::Human) && !**voted)
-                .map(|(a, _)| a.name.clone())
-                .expect("ramo pending implica humano sem voto");
-            GameState::State(MoveOutcome::RematchPending { who, })
+            let all_in = self.agents.iter().zip(self.rematch_votes.iter())
+                .all(|(a, voted)| matches!(a.kind, AgentKind::Cpu) || *voted);
+            if all_in {
+                GameState::State(self.reset())
+            } else {
+                if self.rematch_since.is_none() {
+                    self.rematch_since = Some(Instant::now());
+                }
+                let who = self.agents.iter().zip(self.rematch_votes.iter())
+                    .find(|(a, voted)| matches!(a.kind, AgentKind::Human) && !*voted)
+                    .map(|(a, _)| a.name.clone())
+                    .expect("eamo pending implica humano sem voto");
+                GameState::State(MoveOutcome::RematchPending { who })
+            }
         };
-
 
         if let Some(req) = req_id {
             self.request_cache.put(req.to_string(), state.clone());
         }
 
         Ok(PlayResult::Fresh(state))
+    }
+
+    pub(super) fn expire_rematch_if_due(&mut self) -> Option<ExpiredRematch> {
+        if !self.finished || self.rematch_timeout.is_zero() { return None; }
+
+        let started = self.rematch_since?;
+        if started.elapsed() < self.rematch_timeout { return None; }
+
+        self.rematch_since = None;
+
+        let missing = self.agents.iter().zip(self.rematch_votes.iter())
+            .position(|(a, voted)| matches!(a.kind, AgentKind::Human) && !*voted && a.token.is_some())?;
+
+        let name = self.agents[missing].name.clone();
+        self.clear_seat(missing);
+        self.init_rematch_votes();
+
+        let state = GameState::State(MoveOutcome::RematchDeclined { by: name.clone() });
+        Some(ExpiredRematch { seat: missing, name, state })
     }
 
     pub(super) fn snapshot_state(&self) -> GameState {
@@ -90,7 +114,7 @@ impl <L: GameLogic> GameRoom<L> {
         self.round as u64
     }
 
-    pub(super) fn rematch_timeout(&mut self, cycle: u64) -> Option<(usize, String, String, GameState)> {
+    pub(super) fn rematch_timeout(&self, cycle: u64) -> Option<(usize, String, String, GameState)> {
         if self.round as u64 != cycle { return None; }
         if !self.finished || !self.rematch_votes.iter().any(|&v| v) { return None; }
 
@@ -138,8 +162,6 @@ impl <L: GameLogic> GameRoom<L> {
                 break;
             }
 
-            if self.brains[self.turn].is_none() { break; }
-
             if let Some(brain) = self.brains[self.turn].take() {
                 let fig = self.turn as u8 + 1;
                 let legal = self.game.legal_moves();
@@ -165,6 +187,7 @@ impl <L: GameLogic> GameRoom<L> {
         self.init_rematch_votes();
         self.request_cache.clear();
         self.last_move[self.turn] = Some(Instant::now());
+        self.rematch_since = None;
 
         MoveOutcome::Continue {
             output: self.outputs(),

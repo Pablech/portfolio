@@ -44,6 +44,7 @@ pub struct GameHub {
     pub reap_grace: Duration,
     pub orphan_ttl: Duration,
     pub seat_grace: Duration,
+    pub rematch_timeout: Duration,
 }
 
 pub struct GameRoom<L: GameLogic> {
@@ -55,6 +56,8 @@ pub struct GameRoom<L: GameLogic> {
     pub brains: Vec<Option<Box<dyn CpuBrain<L>>>>,
     pub request_cache: LruCache<String, GameState>,
     pub rematch_votes: Vec<bool>,
+    pub rematch_since: Option<Instant>,
+    pub rematch_timeout: Duration,
     pub round: usize,
     pub last_chat: Vec<Option<Instant>>,
     pub last_left: Vec<Option<Instant>>,
@@ -74,6 +77,12 @@ pub struct LiveRoom {
 pub struct WsError(pub StatusCode, pub String);
 
 pub struct ExpiredSeat {
+    pub seat: usize,
+    pub name: String,
+    pub state: GameState,
+}
+
+pub struct ExpiredRematch {
     pub seat: usize,
     pub name: String,
     pub state: GameState,
