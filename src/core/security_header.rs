@@ -1,3 +1,16 @@
+//! Response-security middleware applied globally to the router.
+//!
+//! Runs *after* the handler (it decorates the outgoing response), which
+//! is why it can set unconditional header values. Two intentional
+//! consequences:
+//!
+//! - `Cache-Control: no-store` here wins over any handler-set cache
+//!   header, so dynamic responses are never cached — except for assets,
+//!   which are served outside this middleware by design (see
+//!   [`crate::app::create_router`]).
+//! - `insert` (not `append`) is used everywhere, so duplicates from
+//!   upstream layers collapse to a single value.
+
 use axum::{
     extract::Request,
     http::HeaderValue,
@@ -6,6 +19,15 @@ use axum::{
     http::header,
 };
 
+/// Applies the full security-header set to the outgoing response.
+///
+/// Headers set: `Cache-Control: no-store`, `X-Frame-Options: DENY`,
+/// `X-Content-Type-Options: nosniff`, a strict `Referrer-Policy`, HSTS
+/// with `includeSubDomains` (preload deliberately omitted), a minimal
+/// `Permissions-Policy`, and a CSP that allows self-hosted scripts and
+/// WebSocket connections to the production domain only. The CSP's
+/// `wss://pablech-dev.com` entry is environment-specific — deploy to a
+/// different domain and this string must be updated alongside it.
 pub async fn security_header(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();

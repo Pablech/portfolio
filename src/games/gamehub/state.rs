@@ -1,6 +1,20 @@
+//! Per-seat projection of game states.
+//!
+//! [`GameState::for_seat`] is the last step before serialization: it
+//! collapses a possibly-multi-view `output` column (produced by
+//! [`GameRoom::outputs`](super::presence)) into the single view
+//! addressed to one seat. Single-element outputs (shared-board games)
+//! are replicated to everyone; multi-element ones are picked by seat
+//! index, defaulting to an empty frame for detached/out-of-range seats
+//! rather than panicking.
+
 use crate::games::{GameState, MoveOutcome};
 
 impl GameState {
+    /// Projects this state onto one seat's point of view.
+    ///
+    /// Identity fields (`winner`, `next_player`, errors, join info) pass
+    /// through untouched — only board renderings are seat-private.
     pub fn for_seat(&self, seat: usize) -> GameState {
         let pick = |outs: &Vec<String>| {
             let view = if outs.len() == 1 {

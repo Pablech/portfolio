@@ -1,3 +1,24 @@
+//! Scanner tarpit middleware: stalls and deceives hostile probes.
+//!
+//! Requests whose path matches any [`PROBE_PATTERNS`] entry are treated
+//! as automated scanners. On first hit the IP is recorded in
+//! [`TarpitState`], the connection is held for a randomized 60–85 s
+//! (cost-per-probe, slowloris-style), and a fake PHP-info page is
+//! returned to poison scanner result sets. Repeat hits from an already
+//! blocked IP get an immediate `503` — no point burning connections on
+//! known offenders.
+//!
+//! Design notes:
+//!
+//! - Patterns match `path_and_query`, so `?rest_route=...` variants are
+//!   caught too. The list is intentionally broad; false positives cost
+//!   little because legitimate URLs never resemble these fragments.
+//! - The decoy page is deliberately fictional; it is a honeypot, not an
+//!   API contract.
+//! - Refactor pending (tracked separately): pattern matching and the
+//!   response payload are due for restructuring — these docs describe
+//!   current behaviour, not the future shape.
+
 use axum::{
     extract::State,
     http::{Request, StatusCode},
@@ -16,14 +37,19 @@ use crate::core::{
     },
 };
 
+/// Path fragments that classify a request as a scanner probe.
+///
+/// Covers exposed secret/config files, CMS/PHP entry points, CI configs,
+/// admin panels, debug endpoints, AI-agent droppings and cloud-service
+/// fingerprints. Kept as a flat `&[&str]` for zero-cost `contains` scans.
 const PROBE_PATTERNS: &[&str] = &[
     ".php", "phpinfo", "wp-", ".env", ".git", ".exe",
-    "config", ".md", "?rest_", "login", "register", 
+    "config", ".md", "?rest_", "login", "register",
     "onboarding", "verify", ".pem", ".key", "-bin",
     "vercel", "netlify", "fly", "railway", "pnpm-",
     "lerna", "nx.", "php", "admin", ".sql", ".ssh",
     ".aws", "credentials", "service-account", "firebase", ".htpasswd",
-    ".npmrc", ".netrc", ".pypirc", ".pgpass", ".my.cnf", ".pypirc",
+    ".npmrc", ".netrc", ".pypirc", ".pgpass", ".my.cnf",
     ".DS_Store", ".dockercfg", ".boto", ".s3cfg",
     "docker-compose", "Dockerrun", ".terraform", "tfstate", "tfvars",
     "Jenkinsfile", "buildspec", "azure-pipelines", "wrangler",
@@ -35,9 +61,26 @@ const PROBE_PATTERNS: &[&str] = &[
     ".claude", ".codex", ".gemini", ".cursor",
 ];
 
-pub async fn tarpit_scanners(State(tarpit): State<Arc<TarpitState>>,
-        req: Request<axum::body::Body>, next: Next, ) -> Response {
-
+/// Middleware that intercepts scanner probes and traps them.
+///
+/// Behaviour by case:
+///
+/// 1. Probe from a **new** IP: registers the IP in [`TarpitState`],
+///    sleeps 60–85 s (randomized so scanners cannot calibrate against a
+///    fixed delay), then responds `200 OK` with a fake phpinfo page.
+/// 2. Probe from an **already blocked** IP: responds `503` immediately,
+///    no sleep — the attacker already paid once.
+/// 3. Non-probe request: passes through untouched.
+///
+/// The blocking decision uses [`get_ip`]; requests whose IP cannot be
+/// determined (`"unknown"`, typically direct local traffic bypassing the
+/// proxy) are stalled but never recorded, so a spoofed-internal request
+/// cannot poison the blocklist.
+pub async fn tarpit_scanners(
+    State(tarpit): State<Arc<TarpitState>>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
     let uri = req.uri();
     let path_and_query = uri.path_and_query()
         .map(|pq| pq.as_str())
@@ -48,7 +91,7 @@ pub async fn tarpit_scanners(State(tarpit): State<Arc<TarpitState>>,
     if is_probe {
         let ip = get_ip(&req);
         let ua = get_ua(&req);
-        
+
         if ip != "unknown" {
             if tarpit.is_blocked(&ip) {
                 let sc_u = StatusCode::SERVICE_UNAVAILABLE;
@@ -58,6 +101,8 @@ pub async fn tarpit_scanners(State(tarpit): State<Arc<TarpitState>>,
             tarpit.block(&ip);
         }
 
+        // Randomized window: prevents scanners from tuning timeouts to a
+        // fixed stall duration.
         let delay_seconds = rand::thread_rng().gen_range(60..=85);
         let sc_ok = StatusCode::OK;
         tracing::warn!(
@@ -74,8 +119,7 @@ pub async fn tarpit_scanners(State(tarpit): State<Arc<TarpitState>>,
             </table>
             </body></html>"#;
 
-        return (sc_ok, [("content-type", "text/html")],
-            fake_phpinfo, ).into_response();
+        return (sc_ok, [("content-type", "text/html")], fake_phpinfo).into_response();
     }
 
     next.run(req).await

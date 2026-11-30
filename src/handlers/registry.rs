@@ -1,3 +1,17 @@
+//! Static-content registry: maps a [`SiteKind`] to its prepared response.
+//!
+//! All bodies are embedded at compile time (`include_str!`/statics in
+//! [`crate::handlers::site`] and [`crate::handlers::wellknown`]), so
+//! `serve` is synchronous and infallible: there is no I/O, no state, and
+//! every kind resolves deterministically. Adding a new static endpoint
+//! means adding an embedded constant, a [`SiteKind`] variant, a
+//! `PreparedBody` arm here and a `from_str` entry — nothing else.
+//!
+//! [`PreparedBody`] exists to keep one response-construction point: the
+//! four shapes (JSON envelope, raw JSON, typed text, binary) cover every
+//! static body on the site, so content-type and disposition policies
+//! live in exactly one place.
+
 use axum::{http::{header, StatusCode}, response::{IntoResponse, Response}};
 use std::borrow::Cow;
 
@@ -13,6 +27,13 @@ use super::wellknown::security::SECURITY_TXT;
 use super::wellknown::sitemap::SITEMAP_XML;
 use super::wellknown::favicon::FAVICON_ICO;
 
+/// A fully-typed, ready-to-send response body.
+///
+/// `Output` wraps content in the site's standard JSON envelope
+/// (`{"output": ...}`) that the web terminal prints verbatim;
+/// `RawJson` is served as-is (the body is already valid JSON);
+/// `Text` and `Bytes` carry an explicit content-type, with an optional
+/// `Content-Disposition` for browser-friendly downloads/inline views.
 enum PreparedBody {
     Output { body: Cow<'static, str> },
     RawJson { body: &'static str },
@@ -21,6 +42,12 @@ enum PreparedBody {
 }
 
 impl IntoResponse for PreparedBody {
+    /// Converts the prepared body into a concrete [`Response`].
+    ///
+    /// # Panics
+    ///
+    /// Panics only if a `Content-Disposition` value failed to parse as a
+    /// header value — impossible for the static literals in this file.
     fn into_response(self) -> Response {
         match self {
             Self::Output { body } => (
@@ -53,6 +80,14 @@ impl IntoResponse for PreparedBody {
     }
 }
 
+/// Resolves a [`SiteKind`] to its embedded response synchronously.
+///
+/// # Panics
+///
+/// Panics on `SiteKind::Github`, which is intentionally unreachable
+/// here: that kind requires an async live fetch handled by
+/// [`app_dispatch`](crate::handlers::dispatch::app_dispatch). The
+/// compiler cannot see this because both paths share the enum.
 pub fn serve(kind: SiteKind) -> Response {
     let body = match kind {
         SiteKind::HelpOs => PreparedBody::Output {
