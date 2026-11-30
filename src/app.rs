@@ -76,7 +76,7 @@ pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>)
         .layer(middleware::from_fn(security_header))
         .layer(middleware::from_fn(request_logger))
         .layer(middleware::from_fn(log_rate_limit))
-        .layer(middleware::from_fn_with_state(tarpit.clone(), tarpit_scanners))
+        .layer(middleware::from_fn_with_state(tarpit, tarpit_scanners))
         .nest_service("/assets", serve_assets)
         .with_state(state)
 }

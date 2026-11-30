@@ -17,13 +17,13 @@ pub async fn send_email(State(env): State<Arc<EnvSetting>>,
     let visitor_email = if payload.from.trim().is_empty() {
         "Anónimo".to_string()
     } else {
-        payload.from.to_string()
+        payload.from.clone()
     };
 
     let raw_subject = if payload.subject.trim().is_empty() {
         "Sem assunto".to_string()
     } else {
-        payload.subject.to_string()
+        payload.subject.clone()
     };
 
     let subject = format!("[Portfolio CLI] {}", raw_subject);

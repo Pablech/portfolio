@@ -1,4 +1,4 @@
-use std::ops::Index;
+use std::{ops::Index, fmt::Write as _};
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
@@ -136,11 +136,12 @@ impl BattleShipTable {
         }
     }
 
-    fn render_hot(base: char, hot: bool) -> String {
+    fn render_hot(out: &mut String, base: char, hot: bool) {
         if hot {
-            format!("<span style=\"color:{LAST};\">{base}</span>")
+            write!(out, "<span style=\"color:{LAST};\">{base}</span>")
+                .expect("write em String");
         } else {
-            base.to_string()
+            out.push(base);
         }
     }
 
@@ -250,17 +251,24 @@ impl GameLogic for BattleShipTable {
         out.push_str("Seu mar                    Mar do inimigo\n");
         out.push_str("   0 1 2 3 4 5 6 7 8 9        0 1 2 3 4 5 6 7 8 9\n");
 
+        let mut mine = String::with_capacity(GRID * 2 + 2);
+        let mut theirs = String::with_capacity(GRID * 2 + 2);
+
         for row in 0..GRID {
             let label = (b'A' + row as u8) as char;
-            let mut mine = format!("{label} ");
-            let mut theirs = format!("{label} ");
+            mine.clear();
+            theirs.clear();
+            mine.push(label);
+            mine.push(' ');
+            theirs.push(label);
+            theirs.push(' ');
 
             for col in  0..GRID {
                 let c = row * GRID + col;
                 mine.push(' ');
-                mine.push_str(&Self::render_hot(self.my_cell(*s, c), self.my_hot(*s, c, foe_last)));
+                Self::render_hot(&mut mine, self.my_cell(*s, c), self.my_hot(*s, c, foe_last));
                 theirs.push(' ');
-                theirs.push_str(&Self::render_hot(self.foe_cell(*s, c), self.foe_hot(*s, c, my_last)));
+                Self::render_hot(&mut theirs, self.foe_cell(*s, c), self.foe_hot(*s, c, my_last));
             }
             out.push_str(&mine);
             out.push_str("     ");
@@ -272,16 +280,16 @@ impl GameLogic for BattleShipTable {
 
         if let Some(m) = my_last {
             let result = if self.tables[1 - s].shots[m] == Some(true) { "acertou" } else { "água" };
-            out.push_str(&format!("Seu último tiro: {} ({})\n", Self::coord(m), result));
+            write!(out, "Seu último tiro: {} ({result})\n", Self::coord(m))
+                .expect("write em String");
         }
         if let Some(f) = foe_last {
-            out.push_str(&format!("Último tiro do inimigo: {}\n", Self::coord(f)));
+            write!(out, "Último tiro do inimigo: {}\n", Self::coord(f))
+                .expect("write em String");
         }
-        out.push_str(&format!(
-            "Frota — você: {}, inimigo: {}\n",
-            self.tables[*s].remaining(),
-            self.tables[1 - s].remaining()
-        ));
+        write!(out, "Frota — você: {}, inimigo: {}\n", self.tables[*s].remaining(), self.tables[1 - s].remaining())
+            .expect("write em String");
+
         out
     }
 
