@@ -74,7 +74,7 @@ impl Session {
         match msg {
             Some(Ok(Message::Text(txt))) => Frame::Text(txt),
             Some(Ok(Message::Ping(p))) => {
-                let _ = self.pong_tx.send(p.to_vec()).await;
+                let _ = self.pong_tx.send(p.clone()).await;
                 Frame::Skip
             }
             Some(Ok(Message::Pong(_))) => Frame::Skip,
@@ -234,7 +234,7 @@ impl Session {
         }
 
         if let Ok(name) = sess.live.handle.leave(&token).await {
-            let _ = sess.live.tx.send(ServerMsg::Left { name: name.to_string() });
+            let _ = sess.live.tx.send(ServerMsg::Left { name });
         }
 
         let hub = sess.hub.clone();

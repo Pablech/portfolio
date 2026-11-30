@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use std::{sync::LazyLock, fmt::Write as _};
 
 struct SitemapRoute {
     loc: &'static str,
@@ -19,14 +19,13 @@ pub static SITEMAP_XML: LazyLock<String> = LazyLock::new(|| {
     <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">"#);
 
     for route in routes {
-        xml.push_str(&format!(
-            r#"
+        write!(xml, r#"
     <url>
         <loc>{}</loc>
         <lastmod>{}</lastmod>
     </url>"#,
-            route.loc, route.lastmod
-        ));
+            route.loc, route.lastmod        
+        ).expect("write em String");
     }
 
     xml.push_str("\n</urlset>");

@@ -78,10 +78,10 @@ impl GitHub {
             Some(header), 
             None,
             None,
-        ).await?.clone();
+        ).await?;
 
         if let Some(content_b64) = response["content"].as_str() {
-            let clean_b64 = content_b64.replace("\n", "");
+            let clean_b64 = content_b64.replace('\n', "");
             let bytes = general_purpose::STANDARD.decode(clean_b64)?;
             let readme_text = String::from_utf8(bytes)?;
             return Ok(readme_text);

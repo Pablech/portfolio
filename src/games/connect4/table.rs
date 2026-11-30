@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use std::fmt::Write as _;
 
 use crate::games::{Agent, GameError, GameLogic, connect4::COMBS};
 
@@ -80,41 +81,36 @@ impl GameLogic for Conn4Table {
     }
 
     fn output(&self, players: &[Agent], seat: &Option<usize>) -> String {
-
         let _ = seat;
+        let mut out = String::with_capacity(1024);
 
-        let fig_of = |c: Option<u8>, last: bool| -> String {
-            let fig = match c {
-                None => format!("{:^3}", " "),
-                Some(1) => format!("{:^3}", players[0].fig),
-                Some(2) => format!("{:^3}", players[1].fig),
-                _ => "???".to_string(),
-            };
-            if last {
-                format!("<span style=\"color:{LAST};\">{fig}</span>")
-            } else {
-                fig.to_string()
-            }
-        };
+        write!(out, 
+            "JOGADOR 1: {} = {}\nJOGADOR 2: {} = {}\n  1   2   3   4   5   6   7\n",
+            players[0].name, players[0].fig,
+            players[1].name, players[1].fig,
+        ).expect("write em String");
 
-        let mut board = String::new();
         for row in 0..6 {
-            board.push('|');
+            out.push('|');
             for col in 0..7 {
                 let indx = row * 7 + col;
                 let last = self.last_mv == Some(indx);
-                board.push_str(&fig_of(self.cells[indx], last));
-                board.push('|');
+                let fig = match self.cells[indx] {
+                    Some(1) => players[0].fig,
+                    Some(2) => players[1].fig,
+                    _ => ' ',
+                };
+                if last {
+                    write!(out, "<span style=\"color:{LAST};\">{fig:^3}</span>")
+                        .expect("write em String");
+                } else {
+                    write!(out, "{fig:3}").expect("write em String");
+                }
+                out.push('|');
             }
-            board.push('\n');
+            out.push('\n');
         }
-
-        format!(
-            "JOGADOR 1: {} = {}\nJOGADOR 2: {} = {}\n  1   2   3   4   5   6   7\n{}\n",
-            players[0].name, players[0].fig,
-            players[1].name, players[1].fig,
-            board
-        )
+        out
     }
 
     fn shared_output(&self) -> bool {

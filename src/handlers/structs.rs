@@ -131,7 +131,7 @@ impl<'a> TerminalRenderable for SectionContent<'a> {
         if self.title == "Projetos" {
             vec![("@RAW".to_string(), self.content.to_string())]
         } else {
-            vec![("".to_string(), self.content.to_string().trim().to_string())]
+            vec![(String::new(), self.content.to_string().trim().to_string())]
         }
     }
 }

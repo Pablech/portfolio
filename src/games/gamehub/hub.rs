@@ -91,8 +91,8 @@ impl GameHub {
         });
 
         self.rooms.insert(room_id.clone(), live.clone());
-        self.reap_after(room_id.clone(), live.clone(), self.orphan_ttl, "órfã: nunca conectada", true);
-        self.spawn_seat_grace_watcher(live.clone(), self.seat_grace);
+        self.spawn_seat_grace_watcher(&live);
+        self.reap_after(room_id.clone(), live, self.orphan_ttl, "órfã: nunca conectada", true);
 
         Ok((room_id, token))
     }
@@ -115,12 +115,12 @@ impl GameHub {
         });
     }
 
-    fn spawn_seat_grace_watcher(&self, live: Arc<LiveRoom>, seat_grace: Duration) {
-        if seat_grace.is_zero() {
+    fn spawn_seat_grace_watcher(&self, live: &Arc<LiveRoom>) {
+        if self.seat_grace.is_zero() {
             return;
         }
 
-        let interval = (seat_grace / 4).clamp(Duration::from_secs(1), Duration::from_secs(10));
+        let interval = (self.seat_grace / 4).clamp(Duration::from_secs(1), Duration::from_secs(10));
         let weak_live = Arc::downgrade(&live);
 
         tokio::spawn(async move {
