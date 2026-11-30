@@ -1,8 +1,37 @@
+//! Gameplay core: move application, turn resolution, rematch voting.
+//!
+//! Two state machines meet here. The *turn machine* ([`GameRoom::apply_moves`])
+//! validates auth → turn ownership → input → legality, applies the move,
+//! then runs [`GameRoom::resolve_after_place`], which — after each human
+//! move — applies chained CPU moves until control returns to a human
+//! seat. The *rematch machine* ([`GameRoom::vote_rematch`] +
+//! [`GameRoom::expire_rematch_if_due`]) opens a vote on finished games;
+//! CPUs always vote yes, refusal by any human kills the vote, unanimity
+//! resets the board, and the timeout ejects non-voting humans.
+//!
+//! `finished` interacts with the sweeps: while a game is finished the
+//! seat-grace sweep stands down (`expire_inactive_seat` bails on
+//! `finished`); the rematch timeout is the only janitor for lingering
+//! players.
+
 use std::time::Instant;
 
 use crate::games::{AgentKind, ExpiredRematch, GameError, GameLogic, GameRoom, GameState, MoveOutcome, PlayResult};
 
 impl <L: GameLogic> GameRoom<L> {
+    /// Validates and applies a move, returning the resulting state.
+    ///
+    /// Order of checks defines the error priority for ambiguous inputs:
+    /// replay cache → finished game → auth → turn → parse → legality.
+    /// Successful moves are cached under `req_id` *after* the outcome
+    /// (including CPU chaining) is fully resolved, so replays return the
+    /// complete post-move state.
+    ///
+    /// # Errors
+    ///
+    /// [`GameError::ErrorMove`] for finished games, wrong turn and
+    /// illegal/unavailable moves; [`GameError::ErrorJoin`] for unknown
+    /// tokens; [`GameError::ErrorValidation`] for unparseable input.
     pub(super) fn apply_moves(&mut self, token: &str, input: &str, req_id: Option<&str>) -> Result<PlayResult, GameError> {
         if let Some(cached) = req_id.and_then(|req| self.request_cache.get(req)) {
             return Ok(PlayResult::Replayed(cached.clone()));
@@ -33,11 +62,22 @@ impl <L: GameLogic> GameRoom<L> {
 
         if let Some(req) = req_id {
             self.request_cache.put(req.to_string(), GameState::State(outcome.clone()));
-        } 
+        }
 
         Ok(PlayResult::Fresh(GameState::State(outcome)))
     }
 
+    /// Casts a rematch vote and advances the rematch state machine.
+    ///
+    /// CPU votes are forced to `true` on every pass — they cannot hold a
+    /// vote hostage. Refusal resets the vote table and reports the
+    /// decliner; the declaring seat stays in the room (only timeout and
+    /// explicit quit remove seats).
+    ///
+    /// # Errors
+    ///
+    /// [`GameError::ErrorMove`] when the game is still running;
+    /// [`GameError::ErrorJoin`] for unknown tokens.
     pub(super) fn vote_rematch(&mut self, token: &str, accept: bool, req_id: Option<&str>) -> Result<PlayResult, GameError> {
         if let Some(cached) = req_id.and_then(|req| self.request_cache.get(req)) {
             return Ok(PlayResult::Replayed(cached.clone()));
@@ -84,6 +124,13 @@ impl <L: GameLogic> GameRoom<L> {
         Ok(PlayResult::Fresh(state))
     }
 
+    /// Fires the rematch timeout, if it is due.
+    ///
+    /// Outcomes: some human never voted → that seat is cleared and
+    /// reported as [`ExpiredRematch::Kicked`]; all humans voted but the
+    /// reset somehow never happened, or no voting human remains →
+    /// [`ExpiredRematch::Collapsed`]. Either way the vote table resets
+    /// and the window closes.
     pub(super) fn expire_rematch_if_due(&mut self) -> Option<ExpiredRematch> {
         if !self.finished || self.rematch_timeout.is_zero() { return None; }
 
@@ -108,19 +155,37 @@ impl <L: GameLogic> GameRoom<L> {
         Some(ExpiredRematch::Kicked { seat: missing, name, state })
     }
 
+    /// Current state as a synthetic `Continue` outcome, regardless of
+    /// whether the game actually finished — used by sweeps and snapshots
+    /// where a real outcome is not available.
     pub(super) fn snapshot_state(&self) -> GameState {
-        GameState::State(MoveOutcome::Continue { 
-            output: self.outputs(), 
-            next_player: self.agents[self.turn].name.clone() 
+        GameState::State(MoveOutcome::Continue {
+            output: self.outputs(),
+            next_player: self.agents[self.turn].name.clone()
         })
     }
 
+    /// Restores CPU-yes / human-no defaults for a fresh vote round.
     fn init_rematch_votes(&mut self) {
         for (a, voted) in self.agents.iter().zip(self.rematch_votes.iter_mut()) {
             *voted = matches!(a.kind, AgentKind::Cpu);
         }
     }
 
+    /// Post-placement pipeline: win/draw checks and CPU chain-driving.
+    ///
+    /// Loop invariant: control sits at `self.turn` when the loop starts.
+    /// If that seat is human, the turn is committed and the loop ends;
+    /// if it is a CPU, its brain chooses, the move is applied, and the
+    /// loop re-checks win/draw for the *CPU's* move too — so CPU moves
+    /// can end the game exactly like human ones. The temporary
+    /// `brains.take()` works around the aliasing of calling a `dyn`
+    /// brain while mutating the table.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`GameError::ErrorMove`] if a CPU brain proposes an
+    /// illegal move (a brain bug, surfaced loudly instead of looping).
     fn resolve_after_place(&mut self) -> Result<MoveOutcome, GameError> {
         let num_seats = self.agents.len();
 
@@ -129,16 +194,16 @@ impl <L: GameLogic> GameRoom<L> {
 
             if self.game.check_win(fig) {
                 self.finished = true;
-                return Ok(MoveOutcome::Win { 
-                    output: self.outputs(), 
-                    winner: self.agents[self.turn].name.clone(), 
+                return Ok(MoveOutcome::Win {
+                    output: self.outputs(),
+                    winner: self.agents[self.turn].name.clone(),
                 });
             }
 
             if self.game.check_draw() {
                 self.finished = true;
-                return Ok(MoveOutcome::Draw { 
-                    output: self.outputs() 
+                return Ok(MoveOutcome::Draw {
+                    output: self.outputs()
                 });
             }
 
@@ -157,12 +222,15 @@ impl <L: GameLogic> GameRoom<L> {
             }
         }
 
-        Ok(MoveOutcome::Continue { 
-            output: self.outputs(), 
+        Ok(MoveOutcome::Continue {
+            output: self.outputs(),
             next_player: self.agents[self.turn].name.clone(),
         })
     }
 
+    /// Full reset to a fresh round: new board, hooks re-fired, turn back
+    /// to seat 0, vote table re-initialised, replay cache flushed (old
+    /// `req_id`s must not resurrect pre-reset states), clocks restarted.
     pub(super) fn reset(&mut self) -> MoveOutcome {
         self.game = L::new();
         self.game.on_host_seated();

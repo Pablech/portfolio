@@ -1,9 +1,27 @@
-use std::{sync::Arc,};
+//! Router construction and the global middleware stack.
+//!
+//! This is the single place where routing, rate limiting and middleware
+//! ordering are defined. The stack, from outermost to innermost, is:
+//!
+//! 1. [`tarpit_scanners`] — probes for sensitive paths are stalled.
+//! 2. [`log_rate_limit`] — rate-limit events are logged.
+//! 3. [`request_logger`] — structured per-request log line.
+//! 4. [`security_header`] — security headers on every response.
+//! 5. Per-route [`GovernorLayer`]s — tighter limits on email and games.
+//!
+//! Static assets are served *outside* the middleware stack so their
+//! 24h `Cache-Control` is not overridden by the security-header layer.
+//!
+//! Rate limiter configurations are intentionally leaked with
+//! [`std::boxed::Box::leak`]: they must live for the whole program
+//! (`'static`) and cannot be cloned after `finish()`.
+
+use std::{sync::Arc};
 use axum::{
-    Router, middleware::self, routing::{get, post}
+    Router, middleware, routing::{get, post}
 };
 use tower_governor::{
-    governor::GovernorConfigBuilder, 
+    governor::GovernorConfigBuilder,
     GovernorLayer,
     key_extractor::SmartIpKeyExtractor
 };
@@ -21,7 +39,18 @@ use crate::core::{
     security_header::security_header,
 };
 
+/// Builds the complete application router.
+///
+/// Sub-routers are assembled independently and merged so each logical
+/// urface (site, discovery files, games, email) carries its own rate
+/// limit without affecting the others.
+///
+/// Parameters are shared, factory-owned handles: [`GitHub`] for live
+/// content, [`EnvSetting`] for configuration and [`GameHub`] for the
+/// game backend.
 pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>) -> Router {
+    // Assets bypass the middleware stack (nest_service below) so the
+    // long-lived cache header applied here survives untouched.
     let serve_assets = ServiceBuilder::new()
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("cache-control"),
@@ -32,6 +61,7 @@ pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>)
     let state = AppState { gh, env, games };
     let tarpit = Arc::new(TarpitState::new());
 
+    // Leaked on purpose: GovernorLayer requires &'static configs.
     let create_rate_limit = |per_sec: u64, burst: u32| {
         Box::leak(Box::new(
             GovernorConfigBuilder::default()
@@ -72,7 +102,6 @@ pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>)
         .merge(wellknown_router)
         .merge(games_router)
         .nest("/api", api_router)
-        .layer(middleware::from_fn(security_header))
         .layer(middleware::from_fn(security_header))
         .layer(middleware::from_fn(request_logger))
         .layer(middleware::from_fn(log_rate_limit))
