@@ -3,7 +3,7 @@ use dashmap::DashMap;
 use lru::LruCache;
 use tokio::sync::{Mutex, broadcast};
 
-use crate::games::{Agent, AgentKind, CpuBrain, GameError, GameHub, GameLogic, GameRoom, GameState, LiveRoom, RoomHandle, ServerMsg, generate_token,};
+use crate::games::{Agent, AgentKind, CpuBrain, ExpiredRematch, GameError, GameHub, GameLogic, GameRoom, GameState, LiveRoom, RoomHandle, ServerMsg, generate_token,};
 
 impl GameHub {
     pub fn new(rgs: u64, ots: u64, sgs: u64, rts: u64) -> Self {
@@ -121,7 +121,7 @@ impl GameHub {
         }
 
         let interval = (self.seat_grace / 4).clamp(Duration::from_secs(1), Duration::from_secs(10));
-        let weak_live = Arc::downgrade(&live);
+        let weak_live = Arc::downgrade(live);
 
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
@@ -131,12 +131,22 @@ impl GameHub {
                     break;
                 };
 
+                if live.live.load(Ordering::SeqCst) == 0 {
+                    continue;
+                }
+
                 if let Some(expired) = live.handle.check_seat_grace().await {
                     Self::finish_seat_removal(&live, expired.seat, expired.name, expired.state).await;
                 }
 
-                if let Some(expired) = live.handle.check_rematch_timeout().await {
-                    Self::finish_seat_removal(&live, expired.seat, expired.name, expired.state).await;
+                match live.handle.check_rematch_timeout().await {
+                    Some(ExpiredRematch::Kicked { seat, name, state }) => {
+                        Self::finish_seat_removal(&live, seat, name, state).await;
+                    }
+                    Some(ExpiredRematch::Collapsed { state }) => {
+                        live.broadcast_state(&state, None).await;
+                    }
+                    None => {}
                 }
             }
         });

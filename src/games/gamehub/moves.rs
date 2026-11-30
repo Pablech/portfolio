@@ -72,7 +72,7 @@ impl <L: GameLogic> GameRoom<L> {
                 let who = self.agents.iter().zip(self.rematch_votes.iter())
                     .find(|(a, voted)| matches!(a.kind, AgentKind::Human) && !*voted)
                     .map(|(a, _)| a.name.clone())
-                    .expect("eamo pending implica humano sem voto");
+                    .expect("ramo pending implica humano sem voto");
                 GameState::State(MoveOutcome::RematchPending { who })
             }
         };
@@ -90,17 +90,22 @@ impl <L: GameLogic> GameRoom<L> {
         let started = self.rematch_since?;
         if started.elapsed() < self.rematch_timeout { return None; }
 
+        let missing = self.agents.iter().zip(self.rematch_votes.iter())
+            .position(|(a, voted)| matches!(a.kind, AgentKind::Human) && !*voted && a.token.is_some());
+
         self.rematch_since = None;
 
-        let missing = self.agents.iter().zip(self.rematch_votes.iter())
-            .position(|(a, voted)| matches!(a.kind, AgentKind::Human) && !*voted && a.token.is_some())?;
+        let Some(missing) = missing else {
+            self.init_rematch_votes();
+            return Some(ExpiredRematch::Collapsed { state: self.snapshot_state() });
+        };
 
         let name = self.agents[missing].name.clone();
         self.clear_seat(missing);
         self.init_rematch_votes();
 
         let state = GameState::State(MoveOutcome::RematchDeclined { by: name.clone() });
-        Some(ExpiredRematch { seat: missing, name, state })
+        Some(ExpiredRematch::Kicked { seat: missing, name, state })
     }
 
     pub(super) fn snapshot_state(&self) -> GameState {
@@ -108,25 +113,6 @@ impl <L: GameLogic> GameRoom<L> {
             output: self.outputs(), 
             next_player: self.agents[self.turn].name.clone() 
         })
-    }
-
-    pub(super) fn rematch_round(&self) -> u64 {
-        self.round as u64
-    }
-
-    pub(super) fn rematch_timeout(&self, cycle: u64) -> Option<(usize, String, String, GameState)> {
-        if self.round as u64 != cycle { return None; }
-        if !self.finished || !self.rematch_votes.iter().any(|&v| v) { return None; }
-
-        let missing = self.agents.iter().zip(self.rematch_votes.iter())
-            .position(|(a, voted)| matches!(a.kind, AgentKind::Human) 
-                && !*voted && a.token.is_some())?;
-
-        let name = self.agents[missing].name.clone();
-        let state = GameState::State(MoveOutcome::RematchDeclined { by: name.clone() });
-        let token = self.agents[missing].token.clone()
-            .expect("invariante: expulso tem token (garantido pelo predicado do position)");
-        Some((missing, name, token, state))
     }
 
     fn init_rematch_votes(&mut self) {

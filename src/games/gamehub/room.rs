@@ -37,18 +37,6 @@ impl <L: GameLogic> RoomHandle for Mutex<GameRoom<L>> {
         room.snapshot_state()
     }
 
-    async fn rematch_cycle(&self) -> u64 {
-        let room = self.lock().await;
-        
-        room.rematch_round()
-    }
-
-    async fn timeout_rematch(&self, cycle: u64) -> Option<(usize, String, String, GameState)> {
-        let room = self.lock().await;
-
-        room.rematch_timeout(cycle)
-    }
-
     async fn chat(&self, token: &str, text: &str) -> Result<String, GameError> {
         let mut room = self.lock().await;
 

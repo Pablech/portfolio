@@ -280,14 +280,14 @@ impl GameLogic for BattleShipTable {
 
         if let Some(m) = my_last {
             let result = if self.tables[1 - s].shots[m] == Some(true) { "acertou" } else { "água" };
-            write!(out, "Seu último tiro: {} ({result})\n", Self::coord(m))
+            writeln!(out, "Seu último tiro: {} ({result})", Self::coord(m))
                 .expect("write em String");
         }
         if let Some(f) = foe_last {
-            write!(out, "Último tiro do inimigo: {}\n", Self::coord(f))
+            writeln!(out, "Último tiro do inimigo: {}", Self::coord(f))
                 .expect("write em String");
         }
-        write!(out, "Frota — você: {}, inimigo: {}\n", self.tables[*s].remaining(), self.tables[1 - s].remaining())
+        writeln!(out, "Frota — você: {}, inimigo: {}", self.tables[*s].remaining(), self.tables[1 - s].remaining())
             .expect("write em String");
 
         out

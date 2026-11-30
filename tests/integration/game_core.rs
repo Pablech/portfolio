@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use site::games::{GameError, GameState, MoveOutcome, PlayResult, GameLogic, RoomHandle};
+use site::games::{ExpiredRematch, GameError, GameLogic, GameState, MoveOutcome, PlayResult, RoomHandle};
 
 use crate::common::room::{room, room_opts, HiddenMockGame, TOK_P1, TOK_P2};
 
@@ -242,11 +242,16 @@ async fn rematch_pending_expira_quem_nao_votou_e_limpa_assento() {
 
     tokio::time::sleep(Duration::from_millis(25)).await;
 
-    let expired = r.check_rematch_timeout().await.expect("deve expirar quem não votou na revanche");
-    assert_eq!(expired.seat, 1);
-    assert_eq!(expired.name, "bob");
+    let ExpiredRematch::Kicked { seat, name, state } = r.check_rematch_timeout().await
+        .expect("deve expirar quem não votou na revanche")
+    else {
+        panic!("esperava Kicked, veio Collapsed");
+    };
+
+    assert_eq!(seat, 1);
+    assert_eq!(name, "bob");
     assert!(matches!(
-        expired.state,
+        state,
         GameState::State(MoveOutcome::RematchDeclined { ref by }) if by == "bob"
     ));
 
@@ -256,6 +261,37 @@ async fn rematch_pending_expira_quem_nao_votou_e_limpa_assento() {
     assert_eq!(g.agents[1].fig, g.agents[1].default_fig);
     assert!(g.agents[0].token.is_some());
     assert!(g.rematch_since.is_none());
+}
+
+#[tokio::test]
+async fn rematch_pending_evaporado_colapsa_sem_expulsar() {
+    let r = room_opts(HiddenMockGame::new(), true);
+
+    {
+        let mut g = r.lock().await;
+        g.rematch_timeout = Duration::from_millis(15);
+    }
+
+    let st = r.rematch(TOK_P1, true, None).await.unwrap();
+    assert!(matches!(
+        st,
+        PlayResult::Fresh(GameState::State(MoveOutcome::RematchPending { ref who })) if who == "bob"
+    ));
+
+    r.quit(TOK_P2).await.unwrap();
+
+    tokio::time::sleep(Duration::from_millis(25)).await;
+
+    let expired = r.check_rematch_timeout().await
+        .expect("timer deve resolver o pendente evaporado");
+
+    let ExpiredRematch::Collapsed { state } = expired else {
+        panic!("esperava Collapsed, veio Kicked");
+    };
+    assert!(matches!(state, GameState::State(MoveOutcome::Continue { .. })));
+
+    let g = r.lock().await;
+    assert!(g.agents[0].token.is_some());
 }
 
 #[tokio::test]

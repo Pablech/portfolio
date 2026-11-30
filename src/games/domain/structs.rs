@@ -82,8 +82,7 @@ pub struct ExpiredSeat {
     pub state: GameState,
 }
 
-pub struct ExpiredRematch {
-    pub seat: usize,
-    pub name: String,
-    pub state: GameState,
+pub enum ExpiredRematch {
+    Kicked { seat: usize, name: String, state: GameState },
+    Collapsed { state: GameState },
 }
