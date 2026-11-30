@@ -143,21 +143,32 @@ impl <L: GameLogic> GameRoom<L> {
         }
 
         let seat = self.turn;
-        let agent = self.agents.get(seat)?;
-        if !matches!(agent.kind, AgentKind::Human) || agent.token.is_none() {
-            return None;
+        if let Some(agent) = self.agents.get(seat) {
+            if matches!(agent.kind, AgentKind::Human) && agent.token.is_some() {
+                if let Some(idle_since) = self.last_move[seat] {
+                    if idle_since.elapsed() >= self.seat_grace {
+                        let name = agent.name.clone();
+                        self.clear_seat(seat);
+                        return Some(ExpiredSeat { seat, name, state: self.snapshot_state() });
+                    }
+                }
+            }
         }
 
-        let idle_since = self.last_move.get(seat).and_then(|t| *t)?;
-        if idle_since.elapsed() < self.seat_grace {
-            return None;
+        for i in 0..self.agents.len() {
+            let agent = &self.agents[i];
+            if !matches!(agent.kind, AgentKind::Human) || agent.token.is_none() {
+                continue;
+            }
+            if let Some(left_at) = self.last_left[i] {
+                if left_at.elapsed() >= self.seat_grace {
+                    let name = agent.name.clone();
+                    self.clear_seat(i);
+                    return Some(ExpiredSeat { seat: i, name, state: self.snapshot_state() });
+                }
+            }
         }
-
-        let name = agent.name.clone();
-        self.clear_seat(seat);
-        
-        let state = self.snapshot_state();
-        Some(ExpiredSeat { seat, name, state })
+        None
     }
 
     pub(super) fn clear_seat(&mut self, indx: usize) {

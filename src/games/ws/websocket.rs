@@ -239,7 +239,7 @@ impl Session {
 
         let hub = sess.hub.clone();
         let (room_id, live) = (sess.room_id.clone(), sess.live.clone());
-        sess.live.detach_seat(sess.seat);
+        sess.live.detach_if_same(sess.seat, &sess.out_tx);
         drop(sess);
         let _ = writer.await;
         hub.exit(&room_id, &live);

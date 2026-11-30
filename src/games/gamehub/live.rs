@@ -40,4 +40,8 @@ impl LiveRoom {
             .map(|e| (*e.key(), e.value().clone()))
             .collect()
     }
+
+    pub fn detach_if_same(&self, seat: usize, tx: &mpsc::Sender<String>) {
+        self.seats.remove_if(&seat, |_k, existing| existing.same_channel(tx));
+    }
 }
