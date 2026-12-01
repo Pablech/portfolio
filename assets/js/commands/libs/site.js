@@ -41,7 +41,7 @@ siteRegistry['resume'] = (_value, shell) => {
 siteRegistry['docs'] = (_value, shell) => {
     shell.print("A abrir a documentação Rust... [docs.pablech-dev.com]");
     const a = document.createElement('a');
-    a.href = 'https://docs.pablech-dev.com/';
+    a.href = 'https://docs.pablech-dev.com/site/';
     a.target = '_blank';
     a.rel = 'noopener';
     a.click();
