@@ -1,4 +1,3 @@
-import { GAME_PROMPT, DEFAULT_GAME_HEADER, DEFAULT_GAME_MSG, KIND_GAME } from "../../ui/outputs.js";
 import { startWizard } from "../email.js";
 import { fetchAndPrint } from "../../ui/fetchAndPrint.js";
 import { fetchAbout, fetchGitHub, fetchLinks } from "../../api/api.js";
@@ -34,6 +33,15 @@ siteRegistry['resume'] = (_value, shell) => {
     shell.print("A abrir o currículo... [PDF]");
     const a = document.createElement('a');
     a.href = '/app/resume';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.click();
+};
+
+siteRegistry['docs'] = (_value, shell) => {
+    shell.print("A abrir a documentação Rust... [docs.pablech-dev.com]");
+    const a = document.createElement('a');
+    a.href = 'https://docs.pablech-dev.com/';
     a.target = '_blank';
     a.rel = 'noopener';
     a.click();
