@@ -16,9 +16,9 @@
 //! [`std::boxed::Box::leak`]: they must live for the whole program
 //! (`'static`) and cannot be cloned after `finish()`.
 
-use std::{sync::Arc};
+use std::{sync::Arc, convert::Infallible};
 use axum::{
-    Router, middleware, routing::{get, post}
+    Router, middleware, routing::{get, post}, body::Body, extract::Request, response::Response, middleware::Next,
 };
 use tower_governor::{
     governor::GovernorConfigBuilder,
@@ -26,7 +26,7 @@ use tower_governor::{
     key_extractor::SmartIpKeyExtractor
 };
 use axum::http::{HeaderValue, HeaderName};
-use tower::ServiceBuilder;
+use tower::{ServiceBuilder, ServiceExt};
 use tower_http::{set_header::SetResponseHeaderLayer, services::ServeDir};
 
 use crate::{games::{GameHub, ws_handler}, handlers::dispatch, repositories::github::client::GitHub, state::AppState};
@@ -42,7 +42,7 @@ use crate::core::{
 /// Builds the complete application router.
 ///
 /// Sub-routers are assembled independently and merged so each logical
-/// urface (site, discovery files, games, email) carries its own rate
+/// surface (site, discovery files, games, email) carries its own rate
 /// limit without affecting the others.
 ///
 /// Parameters are shared, factory-owned handles: [`GitHub`] for live
@@ -57,6 +57,42 @@ pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>)
             HeaderValue::from_static("public, max-age=3600"),
         ))
         .service(ServeDir::new("assets"));
+    // Docs bypass the middleware stack (nest_service below): the
+    // rustdoc output carries its own embedded CSS/assets, and the
+    // 24h cache header applied here must not be overridden by the
+    // no-store of the security-header layer.
+    let serve_docs = ServiceBuilder::new()
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("cache-control"),
+            HeaderValue::from_static("public, max-age=86400"),
+        ))
+        .service(ServeDir::new("docs"));
+    
+    // Routes requests for the docs subdomain directly to the docs
+    // service, bypassing the main site router and security middleware.
+    let docs_host_router = {
+        let docs_svc = serve_docs.clone();
+        middleware::from_fn(move |req: Request<Body>, next: Next| {
+            let svc = docs_svc.clone();
+            async move {
+                let is_docs_host = req
+                    .headers()
+                    .get(axum::http::header::HOST)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|h| {
+                        let host_only = h.split(':').next().unwrap_or(h);
+                        host_only.eq_ignore_ascii_case("docs.pablech-dev.com")
+                    });
+
+                if is_docs_host {
+                    let res: Result<Response, Infallible> = Ok(svc.oneshot(req).await.unwrap().map(Body::new));
+                    res
+                } else {
+                    Ok(next.run(req).await)
+                }
+            }
+        })
+    };
 
     let state = AppState { gh, env, games };
     let tarpit = Arc::new(TarpitState::new());
@@ -96,7 +132,7 @@ pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>)
         .route("/games/rooms/:room_id/join", post(site::game::join_room))
         .route("/games/ws/:room_id", get(ws_handler));
 
-    Router::new()
+    let app_stack = Router::new()
         .route("/", get(site::home::home))
         .merge(app_router)
         .merge(wellknown_router)
@@ -107,5 +143,8 @@ pub fn create_router(gh: Arc<GitHub>, env: Arc<EnvSetting>, games: Arc<GameHub>)
         .layer(middleware::from_fn(log_rate_limit))
         .layer(middleware::from_fn_with_state(tarpit, tarpit_scanners))
         .nest_service("/assets", serve_assets)
-        .with_state(state)
+        .nest_service("/docs", serve_docs)
+        .with_state(state);
+
+    app_stack.layer(docs_host_router)
 }
