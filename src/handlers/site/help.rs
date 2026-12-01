@@ -16,6 +16,6 @@ const HELP_SITE: &str    = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/st
 const HELP_GAME: &str    = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/static/help/game.txt"));
 
 /// `help_os` output: site commands + shared footer.
-pub static HELP_OS_OUT: LazyLock<String> = LazyLock::new(|| { format!("{}{}", HELP_SITE.trim(), HELP_DEFAULT.trim_end()) });
+pub static HELP_OS_OUT: LazyLock<String> = LazyLock::new(|| { format!("{}\n{}", HELP_SITE.trim(), HELP_DEFAULT.trim_end()) });
 /// `help_games` output: game commands + shared footer.
-pub static HELP_GAMES_OUT: LazyLock<String> = LazyLock::new(|| { format!("{}{}", HELP_GAME.trim(), HELP_DEFAULT.trim_end()) });
+pub static HELP_GAMES_OUT: LazyLock<String> = LazyLock::new(|| { format!("{}\n{}", HELP_GAME.trim(), HELP_DEFAULT.trim_end()) });
