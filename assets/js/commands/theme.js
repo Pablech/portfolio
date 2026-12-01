@@ -1,4 +1,4 @@
-const THEMES = { 'tty': 'tty', 'white': 'white', 'matrix': 'matrix', 'pink': 'pink' };
+const THEMES = { 'tty': 'tty', 'white': 'white', 'matrix': 'matrix', 'pink': 'pink', 'rust': 'rust' };
 
 export function applyTheme(name) {
     if (!THEMES[name]) return false;
