@@ -27,3 +27,9 @@ body.theme-pink {
     --tty-color: #000000;
     --panel-bg: #fcc0f3;
 }
+
+body.theme-rust {
+    --bg-color: #353535;
+    --tty-color: #d2991d;
+    --pabel-bg: #353535;
+}
