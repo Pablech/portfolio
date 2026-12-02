@@ -10,12 +10,30 @@ const FLAG_ALIASES = {
 
 const CMD_RULES = {
     'create': {
-        required: ['game', 'name', 'fig', 'mode'],
-        usage: 'create -gnfm game name fig modo',
+        required: ['game', 'name', 'mode'],
+        perGame: {
+            connect4:  { required: ['fig'] },
+            battleship: { required: [] },
+        },
+        usage: (flags) => {
+            const needsFig = flags.game === 'connect4';
+            return needsFig
+                ? 'create -gnfm game name fig modo'
+                : 'create -gnm game name modo';
+        },
     },
     'join': {
-        required: ['name', 'fig', 'room'],
-        usage: 'join -nfr name fig room',
+        required: ['name', 'room'],
+        perGame: {
+            connect4:  { required: ['fig'] },
+            battleship: { required: [] },
+        },
+        usage: (flags) => {
+            const needsFig = flags.game === 'connect4';
+            return needsFig
+                ? 'join -nfr name fig room'
+                : 'join -nr name room';
+        },
     },
 };
 
@@ -30,8 +48,8 @@ function shortAlias(key) {
     return short ? short[0] : entries[0][0];
 }
 
-function dynUsage(cmd, providedOrder, missing) {
-    if (providedOrder.length === 0) return CMD_RULES[cmd].usage;
+function dynUsage(cmd, providedOrder, missing, flags) {
+    if (providedOrder.length === 0) return CMD_RULES[cmd].usage(flags || {});
     const ordered = [
         ...providedOrder,
         ...missing.filter(k => !providedOrder.includes(k)),
@@ -81,7 +99,7 @@ export function cmdParser(shell, input, cmds) {
         const keys = flagKeys(body);
 
         if (keys.length === 0 || keys.some(k => k === null)) {
-            shell.print(errNote(`flag inválida: ${tok} (uso: ${CMD_RULES[cmd]?.usage || '--flag valor'})`));
+            shell.print(errNote(`flag inválida: ${tok} (uso: ${CMD_RULES[cmd].usage({})})`));
             return null;
         }
 
@@ -105,10 +123,11 @@ export function cmdParser(shell, input, cmds) {
 
     const rule = CMD_RULES[cmd];
     if (rule?.required) {
-        const missing = rule.required.filter(f => !flags[f]);
+        const extra = rule.perGame?.[flags.game]?.required ?? [];
+        const missing = [...rule.required, ...extra].filter(f => !flags[f]);
         if (missing.length > 0) {
             shell.print(cmdError(cmd, null,
-                `precisa de: ${missing.join(', ')} — uso: ${dynUsage(cmd, providedOrder, missing)}`));
+                `${missing.join(', ')} — uso: ${dynUsage(cmd, providedOrder, missing, flags)}`));
             return null;
         }
     }
