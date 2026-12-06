@@ -3,7 +3,7 @@
 //! This is the single place where routing, rate limiting and middleware
 //! ordering are defined. The stack, from outermost to innermost, is:
 //!
-//! 1. [`tarpit_scanners`] — probes for sensitive paths are stalled.
+//! 1. [`tarpit_scanners`] — probes for sensitive paths are stalled on 404.
 //! 2. [`log_rate_limit`] — rate-limit events are logged.
 //! 3. [`request_logger`] — structured per-request log line.
 //! 4. [`security_header`] — security headers on every response.

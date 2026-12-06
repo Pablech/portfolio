@@ -17,6 +17,6 @@ rsync -avz --progress --delete --exclude-from='.rsyncignore' \
 
 rsync -avz --progress target/release/site ${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/target/release/
 
-rsync -avz --progress target/doc ${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/docs/
+rsync -avz --progress target/doc/ ${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/docs/
 
 ssh -t ${DEPLOY_USER}@${DEPLOY_HOST} "sudo systemctl restart portfolio"
