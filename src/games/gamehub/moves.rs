@@ -22,10 +22,12 @@ impl <L: GameLogic> GameRoom<L> {
     /// Validates and applies a move, returning the resulting state.
     ///
     /// Order of checks defines the error priority for ambiguous inputs:
-    /// replay cache → finished game → auth → turn → parse → legality.
-    /// Successful moves are cached under `req_id` *after* the outcome
-    /// (including CPU chaining) is fully resolved, so replays return the
-    /// complete post-move state.
+    /// auth → replay cache → finished game → turn → parse → legality.
+    /// Auth resolves **before** the cache so a foreign `req_id` can
+    /// never be looked up under another seat's namespace.
+    /// Successful moves are cached under `play:{seat}:{req_id}` *after*
+    /// the outcome (including CPU chaining) is fully resolved, so
+    /// replays return the complete post-move state.
     ///
     /// # Errors
     ///
@@ -33,16 +35,18 @@ impl <L: GameLogic> GameRoom<L> {
     /// illegal/unavailable moves; [`GameError::ErrorJoin`] for unknown
     /// tokens; [`GameError::ErrorValidation`] for unparseable input.
     pub(super) fn apply_moves(&mut self, token: &str, input: &str, req_id: Option<&str>) -> Result<PlayResult, GameError> {
-        if let Some(cached) = req_id.and_then(|req| self.request_cache.get(req)) {
+        let agent_indx = self.get_index(token)
+            .ok_or_else(|| GameError::ErrorJoin("token inválido".into()))?;
+
+        if let Some(cached) = req_id.and_then(|req| {
+            self.request_cache.get(&format!("play:{agent_indx}:{req}"))
+        }) {
             return Ok(PlayResult::Replayed(cached.clone()));
         }
 
         if self.finished {
             return Err(GameError::ErrorMove("partida encerrada - rematch para jogar novamente".into()));
         }
-
-        let agent_indx = self.get_index(token)
-            .ok_or_else(|| GameError::ErrorJoin("token inválido".into()))?;
 
         if agent_indx != self.turn {
             return Err(GameError::ErrorMove("não é seu turno".into()));
@@ -61,7 +65,7 @@ impl <L: GameLogic> GameRoom<L> {
         let outcome = self.resolve_after_place()?;
 
         if let Some(req) = req_id {
-            self.request_cache.put(req.to_string(), GameState::State(outcome.clone()));
+            self.request_cache.put(format!("play:{agent_indx}:{req}"), GameState::State(outcome.clone()));
         }
 
         Ok(PlayResult::Fresh(GameState::State(outcome)))
@@ -79,12 +83,14 @@ impl <L: GameLogic> GameRoom<L> {
     /// [`GameError::ErrorMove`] when the game is still running;
     /// [`GameError::ErrorJoin`] for unknown tokens.
     pub(super) fn vote_rematch(&mut self, token: &str, accept: bool, req_id: Option<&str>) -> Result<PlayResult, GameError> {
-        if let Some(cached) = req_id.and_then(|req| self.request_cache.get(req)) {
-            return Ok(PlayResult::Replayed(cached.clone()));
-        }
-
         let agent_indx = self.get_index(token)
             .ok_or_else(|| GameError::ErrorJoin("token inválido".into()))?;
+
+        if let Some(cached) = req_id.and_then(|req| {
+            self.request_cache.get(&format!("rematch:{agent_indx}:{req}"))
+        }) {
+            return Ok(PlayResult::Replayed(cached.clone()));
+        }
 
         if !self.finished {
             return Err(GameError::ErrorMove("partida em andamento".into()));
@@ -118,7 +124,7 @@ impl <L: GameLogic> GameRoom<L> {
         };
 
         if let Some(req) = req_id {
-            self.request_cache.put(req.to_string(), state.clone());
+            self.request_cache.put(format!("rematch:{agent_indx}:{req}"), state.clone());
         }
 
         Ok(PlayResult::Fresh(state))

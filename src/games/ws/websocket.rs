@@ -18,6 +18,9 @@
 //!   through [`Session::dispatch`].
 //! - **Room locks**: taken only inside `RoomHandle` calls; the pump
 //!   itself holds no room lock, so a slow client never stalls the game.
+//! - **Token binding**: `dispatch` rejects any inbound action whose
+//!   token differs from the session's own authenticated token — a
+//!   hijacked or buggy client can never act on another seat.
 //!
 //! Cleanup order at the end of `connection` is deliberate: `leave`
 //! (grace countdown starts) → announce → `detach_if_same` (a fast
@@ -141,10 +144,27 @@ impl Session {
 
     /// Routes one decoded client action to its handler.
     ///
+    /// First, the action's token is checked against the session's own
+    /// ([`Session::token`]); a mismatch sends an error frame and
+    /// continues — the room is never reached with someone else's
+    /// identity.
+    ///
     /// Resulting [`Flow`]: only a successfully processed `Quit` closes
     /// the session — an authenticated quit is the single client-initiated
     /// termination path; failed actions deliver errors and keep going.
     async fn dispatch(&self, msg: ClientMsg) -> Flow {
+        let act_token = match &msg {
+            ClientMsg::Chat { token, .. }
+            | ClientMsg::Join { token, .. }
+            | ClientMsg::Play { token, .. }
+            | ClientMsg::Rematch { token, .. }
+            | ClientMsg::Quit { token, .. } => token,
+        };
+
+        if act_token != &self.token {
+            self.push_error(&GameError::ErrorJoin("token inválido para esta sessão".into())).await;
+            return Flow::Continue;
+        }
         match msg {
             ClientMsg::Join { token, req_id } => self.on_join(&token, req_id).await,
             ClientMsg::Play { token, input, req_id } => {
@@ -269,6 +289,7 @@ impl Session {
             tx: live.tx.clone(),
             hub, live, room_id,
             out_tx, pong_tx, seat,
+            token: token.clone()
         };
 
         loop {

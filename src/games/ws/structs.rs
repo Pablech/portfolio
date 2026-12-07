@@ -19,10 +19,11 @@ pub struct WsParams {
 
 /// One live connection's handles and identity.
 ///
-/// Note: the seat `token` is deliberately *not* stored here — it is
-/// captured by the connection task's closure and consumed at cleanup
-/// (`leave`); everything a mid-session handler needs is the already-
-/// resolved `seat`.
+/// The seat `token` is stored here **on purpose**: [`Session::dispatch`]
+/// verifies every inbound `ClientMsg`'s token against it, so a
+/// connection can never act on behalf of another seat (impersonation
+/// guard). Beyond that check, mid-session handlers use the resolved
+/// `seat`; the token's only other use is the cleanup `leave`.
 pub struct Session {
     /// Hub (for `exit` at cleanup).
     pub hub: Arc<GameHub>,
@@ -40,6 +41,10 @@ pub struct Session {
     pub pong_tx: mpsc::Sender<Vec<u8>>,
     /// Attached seat index (resolved once at upgrade).
     pub seat: usize,
+    /// Seat token this connection authenticated with at upgrade.
+    /// Every inbound message must carry exactly this token; anything
+    /// else is rejected in `dispatch` before reaching room logic.
+    pub token: String,
 }
 
 /// Everything a connection needs, resolved before the socket upgrades.
@@ -49,7 +54,8 @@ pub struct Session {
 pub struct SessionParams {
     /// Room identifier.
     pub room_id: String,
-    /// Seat token (kept for the cleanup path).
+    /// Seat token (feeds the session's impersonation guard and the
+    /// cleanup `leave` path).
     pub token: String,
     /// Resolved seat index.
     pub seat: usize,
