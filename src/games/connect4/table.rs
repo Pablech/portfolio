@@ -150,7 +150,7 @@ impl GameLogic for Conn4Table {
                     write!(out, "<span style=\"color:{LAST};\">{fig:^3}</span>")
                         .expect("write em String");
                 } else {
-                    write!(out, "{fig:3}").expect("write em String");
+                    write!(out, "{fig:^3}").expect("write em String");
                 }
                 out.push('|');
             }
