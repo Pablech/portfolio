@@ -32,15 +32,15 @@ impl <L: GameLogic> GameRoom<L> {
     ///
     /// [`GameError::ErrorJoin`] for unknown tokens and expired sessions.
     pub(super) fn seat_info(&mut self, token: &str, req_id: Option<&str>) -> Result<GameState, GameError> {
-        if let Some(req) = req_id {
-            if let Some(cached) = self.request_cache.get(req) {
-                return Ok(cached.clone());
-            }
-        }
-
         let Some(indx) = self.agents.iter().position(|a| a.token.as_deref() == Some(token)) else {
             return Err(GameError::ErrorJoin("token inválido para esta sala".into()));
         };
+
+        if let Some(req) = req_id {
+            if let Some(cached) = self.request_cache.get(&format!("join:{indx}:{req}")) {
+                return Ok(cached.clone());
+            }
+        }
 
         if self.last_left[indx].is_some_and(|at| at.elapsed() >= self.seat_grace) {
             self.clear_seat(indx);
@@ -61,7 +61,7 @@ impl <L: GameLogic> GameRoom<L> {
         };
 
         if let Some(req) = req_id {
-            self.request_cache.put(req.to_string(), res.clone());
+            self.request_cache.put(format!("join:{indx}:{req}"), res.clone());
         }
         Ok(res)
     }

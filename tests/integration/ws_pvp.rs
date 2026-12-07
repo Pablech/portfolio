@@ -192,3 +192,116 @@ async fn req_id_vai_apenas_para_quem_executou_a_jogada() {
     assert_eq!(v1["req_id"], "req-99");
     assert!(v2["req_id"].is_null(), "outro assento não deve receber req_id do ator: {v2}");
 }
+
+#[tokio::test]
+async fn play_com_token_de_outro_assento_e_recusado() {
+    let (addr, room_id, t1) = spawn_server(false).await;
+
+    let resp = claim(&addr, &room_id, json!({"name": "bob", "fig": "&"})).await;
+    assert_eq!(resp.status(), 200);
+    let t2 = resp.json::<serde_json::Value>().await.unwrap()["token"]
+        .as_str().unwrap().to_string();
+
+    let (s1, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t1)).await.unwrap();
+    let (s2, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t2)).await.unwrap();
+    let (mut w1, mut r1) = s1.split();
+    let (mut w2, mut r2) = s2.split();
+
+    w2.send(Message::text(format!(
+        r#"{{"action":"play","data":{{"token":"{}","input":"4"}}}}"#, t1))).await.unwrap();
+
+    let (ev, _) = wait_status(&mut r2, "error").await;
+    assert_eq!(ev["code"], 403, "token de outro assento é ErrorJoin: {ev}");
+    assert!(ev["message"].as_str().unwrap_or("").contains("token"), "{ev}");
+
+    w1.send(Message::text(format!(
+        r#"{{"action":"play","data":{{"token":"{}","input":"4"}}}}"#, t1))).await.unwrap();
+
+    let st1 = wait_piece(&mut r1, "X").await;
+    let st2 = wait_piece(&mut r2, "X").await;
+    assert_eq!(st1, st2, "nada foi mutado pela tentativa fraudulenta");
+}
+
+#[tokio::test]
+async fn req_id_de_outro_assento_nao_devolve_estado_cacheado() {
+    let (addr, room_id, t1) = spawn_server(false).await;
+
+    let resp = claim(&addr, &room_id, json!({"name": "bob", "fig": "&"})).await;
+    assert_eq!(resp.status(), 200);
+    let t2 = resp.json::<serde_json::Value>().await.unwrap()["token"]
+        .as_str().unwrap().to_string();
+
+    let (s1, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t1)).await.unwrap();
+    let (s2, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t2)).await.unwrap();
+    let (mut w1, mut r1) = s1.split();
+    let (mut w2, mut r2) = s2.split();
+
+    w1.send(Message::text(format!(
+        r#"{{"action":"play","data":{{"token":"{}","input":"4","req_id":"mesma-req"}}}}"#, t1))).await.unwrap();
+    let _ = wait_piece(&mut r1, "X").await;
+    let _ = wait_piece(&mut r2, "X").await;
+
+    w2.send(Message::text(format!(
+        r#"{{"action":"play","data":{{"token":"{}","input":"2","req_id":"mesma-req"}}}}"#, t2))).await.unwrap();
+
+    let st_bob = wait_piece(&mut r2, "&").await;
+    assert!(st_bob.contains("&"), "bob jogou de verdade (Fresh), não replay da alice: {st_bob}");
+    let _ = wait_piece(&mut r1, "&").await;
+}
+
+#[tokio::test]
+async fn replay_do_proprio_req_id_mantem_idempotencia() {
+    let (addr, room_id, t1) = spawn_server(false).await;
+
+    let resp = claim(&addr, &room_id, json!({"name": "bob", "fig": "&"})).await;
+    assert_eq!(resp.status(), 200);
+    let _t2 = resp.json::<serde_json::Value>().await.unwrap()["token"]
+        .as_str().unwrap().to_string();
+
+    let (s1, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t1)).await.unwrap();
+    let (mut w1, mut r1) = s1.split();
+
+    w1.send(Message::text(format!(
+        r#"{{"action":"play","data":{{"token":"{}","input":"4","req_id":"dup"}}}}"#, t1))).await.unwrap();
+    let st1a = wait_piece(&mut r1, "X").await;
+
+    w1.send(Message::text(format!(
+        r#"{{"action":"play","data":{{"token":"{}","input":"7","req_id":"dup"}}}}"#, t1))).await.unwrap();
+    let st1b = wait_piece(&mut r1, "X").await;
+
+    let va: serde_json::Value = serde_json::from_str(&st1a).unwrap();
+    let vb: serde_json::Value = serde_json::from_str(&st1b).unwrap();
+    assert_eq!(va["state"], vb["state"], "replay devolve exatamente o estado cacheado");
+    assert_eq!(vb["req_id"], "dup");
+}
+
+#[tokio::test]
+async fn req_id_de_join_de_outro_assento_nao_devolve_join_cacheado() {
+    let (addr, room_id, t1) = spawn_server(false).await;
+
+    let resp = claim(&addr, &room_id, json!({"name": "bob", "fig": "&"})).await;
+    assert_eq!(resp.status(), 200);
+    let t2 = resp.json::<serde_json::Value>().await.unwrap()["token"]
+        .as_str().unwrap().to_string();
+
+    let (s1, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t1)).await.unwrap();
+    let (s2, _) = tokio_tungstenite::connect_async(
+        format!("ws://{}/games/ws/{}?token={}", addr, room_id, t2)).await.unwrap();
+    let (mut w1, mut r1) = s1.split();
+    let (mut w2, mut r2) = s2.split();
+
+    w1.send(Message::text(format!(
+        r#"{{"action":"join","data":{{"token":"{}","req_id":"j-1"}}}}"#, t1))).await.unwrap();
+    let _ = wait_status(&mut r1, "joined").await;
+
+    w2.send(Message::text(format!(
+        r#"{{"action":"join","data":{{"token":"{}","req_id":"j-1"}}}}"#, t2))).await.unwrap();
+    let (v, _) = wait_status(&mut r2, "joined").await;
+    assert_eq!(v["name"], "bob", "join do bob devolveu o nome errado: {v}");
+}
